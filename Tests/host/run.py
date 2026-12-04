@@ -77,6 +77,21 @@ subprocess.run(flags[:-2] + ["-I", str(usb_stage), str(usb_stage / "UsbCdcUart.c
                              str(TESTS / "usb_cdc_uart.cpp"), "-o", str(usb_binary)], check=True)
 subprocess.run([str(usb_binary)], check=True, timeout=60, env=env)
 
+# Operator panel link codec: Application/PanelProtocol.h, shared with PanelMCU
+# (plain C there). One test source, compiled as C11 like the panel firmware and
+# as C++17 like the pendant, with warnings as errors. PANEL_SEED sets the seed.
+panel_stage = stage / "panel"
+panel_stage.mkdir()
+shutil.copy(ROOT / "Application/PanelProtocol.h", panel_stage)
+panel_flags = ["-g", "-O1", "-fno-omit-frame-pointer", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+               "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wsign-conversion", "-Wshadow", "-Werror"]
+c_compiler = os.environ.get("CC", "/usr/bin/gcc")
+for name, language in [("c11", [c_compiler, "-std=c11", "-x", "c"]), ("cxx17", [compiler, "-std=c++17", "-x", "c++"])]:
+    panel_binary = panel_stage / f"panel_protocol_{name}"
+    subprocess.run(language + panel_flags + ["-I", str(panel_stage), str(TESTS / "panel_protocol.c"),
+                                             "-o", str(panel_binary)], check=True)
+    subprocess.run([str(panel_binary), os.environ.get("PANEL_SEED", "1")], check=True, timeout=60, env=env)
+
 # Compare stock script output with the version before this fix batch. Override
 # BASELINE_REF when rerunning after committing the fixes.
 baseline_ref = os.environ.get("BASELINE_REF", "HEAD")
