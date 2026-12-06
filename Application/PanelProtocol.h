@@ -57,7 +57,7 @@
 #define PANEL_PROTO_VERSION     0x01u
 // Revision of this header, reported in HELLO. Compatible changes only, such as
 // a new flag bit that old receivers ignore.
-#define PANEL_PROTO_REVISION    1u
+#define PANEL_PROTO_REVISION    2u // 2: PANEL_FLAG_SIM
 
 #define PANEL_PROTO_HEADER_SIZE 5u  // SOF, VER, TYPE, SEQ, LEN
 #define PANEL_PROTO_CRC_SIZE    2u
@@ -119,11 +119,12 @@ enum
 };
 #define PANEL_SEL_INVALID       0xFFu
 
-// Status flags. Bits 3-7 are sent as 0 and ignored.
+// Status flags. Bits 4-7 are sent as 0 and ignored.
 #define PANEL_FLAG_STARTUP      0x01u // inputs still settling after reset: no input is valid yet
 #define PANEL_FLAG_INPUT_FAULT  0x02u // the panel found an input it can't trust
 #define PANEL_FLAG_WDG_RESET    0x04u // this run of the panel started with a watchdog reset
-#define PANEL_FLAGS_MASK        0x07u
+#define PANEL_FLAG_SIM          0x08u // inputs come from the PANEL_SIM test pattern, not the panel
+#define PANEL_FLAGS_MASK        0x0Fu
 
 // HELLO reset cause bits(the RCC reset flags of the panel MCU)
 #define PANEL_RESET_POWER       0x01u // power-on or power-down reset

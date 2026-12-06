@@ -206,7 +206,7 @@ static void EdgeTests(void)
   payload[16] = 16u;                   // feed 16 of 16: valid
   payload[17] = 5u;                    // rapid/step 5 of 4
   payload[18] = 0xFFu;                 // spindle invalid marker
-  payload[23] = 0xF8u;                 // reserved flag bits
+  payload[23] = 0xF8u;                 // SIM and the reserved flag bits
   CHECK(panel_status_decode(payload, PANEL_STATUS_LEN, &s));
   CHECK(s.buttons == 0u);
   CHECK(s.sel[PANEL_SEL_AXIS] == PANEL_SEL_INVALID);
@@ -214,7 +214,7 @@ static void EdgeTests(void)
   CHECK(s.sel[PANEL_SEL_FEED] == 16u);
   CHECK(s.sel[PANEL_SEL_RAPID_STEP] == PANEL_SEL_INVALID);
   CHECK(s.sel[PANEL_SEL_SPINDLE] == PANEL_SEL_INVALID);
-  CHECK(s.flags == 0u);
+  CHECK(s.flags == PANEL_FLAG_SIM);
   for(uint_fast8_t sel = 0u; sel < PANEL_SEL_COUNT; sel++)
   {
     for(unsigned p = 0u; p < 256u; p++)
