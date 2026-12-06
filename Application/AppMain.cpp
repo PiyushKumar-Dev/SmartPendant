@@ -31,7 +31,7 @@
 #include "Application.h"
 #include "GrblComm.h"
 #include "FramedUart.h"
-#include "UsbCdcUart.h"
+#include "PanelLink.h"
 #include "Tetris.h"
 
 // Hardware
@@ -153,19 +153,16 @@ extern "C" void AppMain(void)
     framed_uart.SetAttempts(NVM::GetInstance().GetValue(NVM::FRAME_ATTEMPTS));
     // Floor under the baud derived acknowledge timeout, 0 = derived value
     framed_uart.SetAckTimeoutFloor(NVM::GetInstance().GetValue(NVM::ACK_MIN_MS));
-    // Transport: plain or framed UART, or USB virtual COM port
+    // Transport: plain or framed UART. USB pins PA11/PA12 carry the panel
+    // link(USART6), so a stored TRANSPORT_USB is plain UART, like any value
+    // other than framed.
     int32_t transport = NVM::GetInstance().GetValue(NVM::TRANSPORT);
-    // USB is created only when selected: it lives on the heap, so a UART user
-    // doesn't pay RAM for it. If it can't be created plain UART is used.
-    UsbCdcUart* usb_uart = nullptr;
-    if(transport == NVM::TRANSPORT_USB)
-    {
-      usb_uart = UsbCdcUart::Create();
-    }
     // Find which uart class should be used - plain or framed
     framed_transport_in_use = (transport == NVM::TRANSPORT_FRAMED);
     // Init GRBL Communication task with appropriate uart handle
-    GrblComm::GetInstance().InitTask((usb_uart != nullptr) ? (IUart&)*usb_uart : framed_transport_in_use ? (IUart&)framed_uart : (IUart&)uart);
+    GrblComm::GetInstance().InitTask(framed_transport_in_use ? (IUart&)framed_uart : (IUart&)uart);
+    // Operator panel link on USART6(PA11/PA12). Receive only.
+    PanelLink::GetInstance().InitTask(huart6);
     // Messages to show when application starts
     Application::GetInstance().SetStartupRequests(update_request, watchdog_reset);
     // Init Application Task

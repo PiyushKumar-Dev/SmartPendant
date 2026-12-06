@@ -35,6 +35,9 @@
 // Mirrors the traffic to the USB CDC port. Inactive while the USB interface
 // is the transport(NVM::TRANSPORT_USB), which carries the link itself on it.
 //#define SEND_DATA_TO_USB
+#if defined(SEND_DATA_TO_USB)
+#error "SEND_DATA_TO_USB: PA11/PA12 are the panel link(USART6), USB isn't initialized"
+#endif
 
 // *****************************************************************************
 // ***   GrblComm Class   ******************************************************

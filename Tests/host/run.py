@@ -92,6 +92,15 @@ for name, language in [("c11", [c_compiler, "-std=c11", "-x", "c"]), ("cxx17", [
                                              "-o", str(panel_binary)], check=True)
     subprocess.run([str(panel_binary), os.environ.get("PANEL_SEED", "1")], check=True, timeout=60, env=env)
 
+# Operator panel link state: the real PanelLinkCore.cpp(no RTOS, no HAL), C++17
+# with the same strict flags. PANEL_SEED sets the seed of the random part.
+for path in ["Application/PanelLinkCore.cpp", "Application/PanelLinkCore.h"]:
+    shutil.copy(ROOT / path, panel_stage)
+link_binary = panel_stage / "panel_link"
+subprocess.run([compiler, "-std=c++17"] + panel_flags + ["-I", str(panel_stage), str(panel_stage / "PanelLinkCore.cpp"),
+                                                         str(TESTS / "panel_link.cpp"), "-o", str(link_binary)], check=True)
+subprocess.run([str(link_binary), os.environ.get("PANEL_SEED", "1")], check=True, timeout=120, env=env)
+
 # Compare stock script output with the version before this fix batch. Override
 # BASELINE_REF when rerunning after committing the fixes.
 baseline_ref = os.environ.get("BASELINE_REF", "HEAD")

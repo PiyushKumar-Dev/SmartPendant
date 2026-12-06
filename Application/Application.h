@@ -230,6 +230,8 @@ class Application : public AppTask
     String state_str;
     String status_str;
     String pins_str;
+    // Operator panel link state(PanelLink::GetStatusText())
+    String panel_str;
 
     // Data windows to show real position
     DataWindow dw_real[GrblComm::AXIS_CNT];

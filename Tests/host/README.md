@@ -30,6 +30,7 @@ What to run after a change:
 | `Little-C.*`, `GrblComm.*`, `FramedUart.*`, `ProgramSender.cpp` | `run.py` and `script_checks.py` |
 | `UsbCdcUart.*` | `run.py` |
 | `PanelProtocol.h`(and its copy in PanelMCU) | `run.py`, then again with other seeds(`PANEL_SEED`) |
+| `PanelLinkCore.*` | `run.py`, then again with other seeds(`PANEL_SEED`) |
 | `DevCore/Math/Decimal32.h` | `run.py` and `script_checks.py` |
 | `NVM.*` | `run.py`, then again with other seeds(`NVM_SEED`) |
 | menu comment parser in `GCodeGeneratorScr.cpp` | `script_checks.py` |
@@ -48,6 +49,13 @@ the CDC class driver and the parts of the USB device handle `UsbCdcUart` uses.
 It needs no doubles: the header is plain C, shared byte for byte with the panel
 firmware(PanelMCU), so `run.py` compiles the one source as C11 and as C++17,
 with warnings as errors, and runs both.
+
+`panel_link.cpp` tests the panel link state(`Application/PanelLinkCore.cpp`, the
+part of the `PanelLink` task without RTOS and HAL): UP after three consecutive
+frames, STARTUP, the timeout and a late frame, SEQ gaps and wrap, the confirmed
+view(two consecutive frames must agree; safe values after LOST), generation,
+version mismatch, HELLO, the status text, time wrap, and random chunking and
+noise against a clean run. No doubles; same strict flags.
 
 `stubs_nvm/DevCore.h` is the double for the settings storage test: the EEPROM
 with pages, wear counters and fault injection. It is separate because

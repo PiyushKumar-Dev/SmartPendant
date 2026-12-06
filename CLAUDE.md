@@ -141,7 +141,14 @@ The block comment at the top of `FramedUart.h` is the design summary — read it
   (`tx_channel_t::report_loss`); a real time frame has no response outstanding.
   The byte is **retried rather than dropped** if the receive buffer is full.
 
-### USB link layer (`Application/UsbCdcUart.*`)
+### Operator panel link (`Application/PanelLink*`, branch `feature/mcp-panel`)
+**USB is removed on this branch**: PA11/PA12 are USART6(115200, DMA2 Stream1 RX circular / Stream6 TX), the link to the PanelMCU operator panel(`../PanelMCU`, protocol `../docs/PROTOCOL.md`). `.ioc` and the generated files describe this - no USB init, no OTG handler. The USB files and `UsbCdcUart` stay on disk, unreferenced(the linker drops them); a stored `TRANSPORT_USB` is plain UART and Settings offers Plain/Framed only. `SEND_DATA_TO_USB` is an `#error`.
+- `PanelProtocol.h` is shared **byte for byte** with `PanelMCU/App/PanelProtocol.h` - edit both, run `../tools/check_shared.sh`.
+- `PanelLinkCore` (no RTOS, host-tested by `Tests/host/panel_link.cpp`) has the link state and two views: `latest` for stopping actions, `confirmed`(two consecutive frames agree) for starting actions. `PanelLink` is the 5 ms task around it: heap `StHalUart(huart6)`, snapshot under a mutex(`GetSnapshot()`). Receive only.
+- The status box shows the link state(`panel_str`, top line).
+- The freed USB RAM went to `configTOTAL_HEAP_SIZE`(67448).
+
+### USB link layer (`Application/UsbCdcUart.*`) - not used on `feature/mcp-panel`
 `UsbCdcUart` is an `IUart` over the CDC port, chosen by `NVM::TRANSPORT` = `TRANSPORT_USB`(reboot only). The block comment at the top of `UsbCdcUart.h` is the design summary. Points worth not re-deriving:
 
 - Created on the heap(`Create()`) only when selected - static RAM is full, and a UART user shouldn't pay for it.

@@ -24,7 +24,6 @@
 // *****************************************************************************
 #include "SettingsScr.h"
 #include "FramedUart.h"
-#include "UsbCdcUart.h"
 
 #include "Application.h"
 
@@ -270,9 +269,10 @@ Result SettingsScr::ProcessMenuCallback(SettingsScr* obj_ptr, void* ptr)
       }
       else if(nvm_idx == NVM::TRANSPORT)
       {
-        // Plain -> Framed -> USB -> Plain. Applied on reboot.
+        // Plain -> Framed -> Plain. Applied on reboot. USB isn't offered: its
+        // pins carry the panel link.
         int32_t val = ths.nvm.GetValue(NVM::TRANSPORT) + 1;
-        if((val < 0) || (val >= NVM::TRANSPORT_CNT)) val = NVM::TRANSPORT_PLAIN;
+        if((val < 0) || (val > NVM::TRANSPORT_FRAMED)) val = NVM::TRANSPORT_PLAIN;
         ths.nvm.SetValue(NVM::TRANSPORT, val);
       }
       else if(nvm_idx == NVM::FRAME_ATTEMPTS)
@@ -613,8 +613,8 @@ void SettingsScr::UpdateStrings(void)
   // the one in use(changes on reboot)
   static const char* const transport_str[NVM::TRANSPORT_CNT] = {"Plain", "Framed", "USB"};
   int32_t transport = nvm.GetValue(NVM::TRANSPORT);
-  if((transport < 0) || (transport >= NVM::TRANSPORT_CNT)) transport = NVM::TRANSPORT_PLAIN;
-  int32_t transport_in_use = (UsbCdcUart::GetInstance() != nullptr) ? NVM::TRANSPORT_USB : framed_transport_in_use ? NVM::TRANSPORT_FRAMED : NVM::TRANSPORT_PLAIN;
+  if((transport < 0) || (transport > NVM::TRANSPORT_FRAMED)) transport = NVM::TRANSPORT_PLAIN;
+  int32_t transport_in_use = framed_transport_in_use ? NVM::TRANSPORT_FRAMED : NVM::TRANSPORT_PLAIN;
   // General tab
   if(tabs.GetSelectedTab() == GENERAL_TAB)
   {

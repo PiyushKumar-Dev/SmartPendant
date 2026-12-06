@@ -23,6 +23,7 @@
 // ***   Includes   ************************************************************
 // *****************************************************************************
 #include "Application.h"
+#include "PanelLink.h"
 
 // Restart to bootloader with message(AppMain.cpp)
 extern void RebootToBootloader();
@@ -72,9 +73,13 @@ Result Application::Setup()
   state_str.SetParams("", 4, status_box.GetStartY() + status_box.GetHeight() / 2 - Font_12x16::GetInstance().GetCharH() / 2, COLOR_WHITE, Font_12x16::GetInstance());
   status_str.SetParams("", state_str.GetStartX() + 5 * Font_12x16::GetInstance().GetCharW() + Font_8x12::GetInstance().GetCharW(), status_box.GetEndY() - Font_8x12::GetInstance().GetCharH() - 2, COLOR_WHITE, Font_8x12::GetInstance());
   pins_str.SetParams("", mpg_btn.GetStartX() - Font_8x8::GetInstance().GetCharW() * 11u, status_box.GetStartY() + 4, COLOR_RED, Font_8x8::GetInstance());
+  // Panel link on the top line, between the state and the pins: starts where
+  // status_str starts and ends before pins_str(PanelLinkCore::STATUS_TEXT_LEN)
+  panel_str.SetParams("", status_str.GetStartX(), status_box.GetStartY() + 4, COLOR_YELLOW, Font_8x8::GetInstance());
   state_str.Show(1001u);
   status_str.Show(1002u);
   pins_str.Show(1003u);
+  panel_str.Show(1003u);
 
   // Set callback handler for left and right buttons
   input_drv.AddButtonsCallbackHandler(this, reinterpret_cast<CallbackPtr>(ProcessButtonCallback), this, InputDrv::BTNM_USR | InputDrv::BTNM_LEFT | InputDrv::BTNM_RIGHT, btn_cble);
@@ -171,6 +176,12 @@ Result Application::TimerExpired(uint32_t missed_cnt)
   state_str.SetString(grbl_comm.GetCurrentStateName());
   status_str.SetString(grbl_comm.GetCurrentStatusName());
   pins_str.SetString(grbl_comm.GetPinsStr(), grbl_comm.IsPinsStrChanged());
+  // Operator panel link: green only while UP with real inputs
+  PanelLinkCore::Snapshot panel;
+  PanelLink::GetInstance().GetSnapshot(panel);
+  const char* panel_text = PanelLink::GetStatusText(panel);
+  panel_str.SetColor((panel.up && (panel.latest.flags & (PANEL_FLAG_INPUT_FAULT | PANEL_FLAG_SIM)) == 0u) ? COLOR_GREEN : COLOR_YELLOW);
+  panel_str.SetString(panel_text);
 
   // Update numbers with current position and position difference
   for(uint32_t i = 0u; i < NumberOf(dw_real); i++)

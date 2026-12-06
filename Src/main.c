@@ -26,7 +26,6 @@
 #include "spi.h"
 #include "tim.h"
 #include "usart.h"
-#include "usb_device.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -105,6 +104,7 @@ int main(void)
   MX_USART1_UART_Init();
   MX_TIM1_Init();
   MX_TIM11_Init();
+  MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
   AppMain();
   /* USER CODE END 2 */
