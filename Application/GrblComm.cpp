@@ -102,6 +102,7 @@ Result GrblComm::TimerExpired(uint32_t missed_cnt)
     grbl_state = UNKNOWN;
     // The controller may have restarted meanwhile: homed state is asked again
     homed_info = 0u;
+    spindle_actual_reported = false;
     // Set status_received to request status again
     status_received = true;
   }
@@ -1969,6 +1970,7 @@ void GrblComm::ParseFeedSpeed(char* data)
   if(ParseDecimal(grbl_feed_rate, value_ptr[0u])) grbl_changed.feed = true;
   if(ParseDecimal(spindle_rpm_programmed, value_ptr[1u])) grbl_changed.rpm = true;
   if(ParseDecimal(spindle_rpm_actual, value_ptr[2u])) grbl_changed.rpm_actual = true;
+  spindle_actual_reported = (value_ptr[2u] != nullptr);
   // No actual speed in data - set actual RPM to zero
   if((value_ptr[2u] == nullptr) && (spindle_rpm_actual != Decimal32(0)))
   {
@@ -2377,6 +2379,7 @@ void GrblComm::ParseData(void)
     grbl_mpgMode = false;
     grbl_changed.mpg = true;
     homed_info = 0u;
+    spindle_actual_reported = false;
   }
   else
   {

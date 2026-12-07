@@ -58,6 +58,7 @@ class PanelMachine : public IPanelMachine
     Homed GetHomed(uint8_t axis) override;
     bool IsSpindleRunning() override;
     uint32_t GetSpindleRpm() override;
+    bool IsSpindleRpmMeasured() override;
     int32_t GetAuxOutputCount() override;
     bool Jog(uint8_t axis, int32_t distance, uint32_t feed_x100) override;
     bool JogToMachineZero(uint8_t axis, uint32_t feed_x100) override;

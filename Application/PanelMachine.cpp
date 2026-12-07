@@ -261,6 +261,14 @@ uint32_t PanelMachine::GetSpindleRpm()
 }
 
 // *****************************************************************************
+// ***   Public: IsSpindleRpmMeasured   ****************************************
+// *****************************************************************************
+bool PanelMachine::IsSpindleRpmMeasured()
+{
+  return GrblComm::GetInstance().IsSpindleActualSpeedReported();
+}
+
+// *****************************************************************************
 // ***   Public: GetAuxOutputCount   *******************************************
 // *****************************************************************************
 int32_t PanelMachine::GetAuxOutputCount()

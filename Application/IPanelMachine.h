@@ -127,6 +127,9 @@ class IPanelMachine
     // Spindle on in the A: field; actual RPM, 0 if not reported
     virtual bool IsSpindleRunning() = 0;
     virtual uint32_t GetSpindleRpm() = 0;
+    // The actual RPM is measured(spindle feedback in the controller); without
+    // it GetSpindleRpm() is 0 whatever the spindle does
+    virtual bool IsSpindleRpmMeasured() = 0;
     // Free digital outputs reported in [AUX IO:] of $I, -1: not known
     virtual int32_t GetAuxOutputCount() = 0;
 

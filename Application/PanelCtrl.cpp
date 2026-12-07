@@ -720,7 +720,10 @@ const char* PanelCtrl::AuxRefusal(IPanelMachine& m, IPanelMachine::State st, uin
     {
       refusal = "Declamp: spindle on";
     }
-    else if((uint32_t)(now_ms - spindle_off_ms) < cfg.declamp_delay_ms)
+    // Measured speed 0 confirms the stop(owner 2026-12-07). Without a
+    // measurement the reported speed is 0 at once after M5 while the
+    // spindle still runs down: then the spin-down wait applies.
+    else if((!m.IsSpindleRpmMeasured()) && ((uint32_t)(now_ms - spindle_off_ms) < cfg.declamp_delay_ms))
     {
       refusal = "Declamp: wait spindle";
     }

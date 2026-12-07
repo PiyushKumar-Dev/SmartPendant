@@ -74,6 +74,7 @@ struct Machine : public IPanelMachine
   bool full_report = false;
   bool spindle_on = false;
   uint32_t rpm = 0u;
+  bool rpm_measured = false;          // FS: has the actual speed
   int32_t aux_count = 4;
   bool aux_out[8] = {false, false, false, false, false, false, false, false};
   // Motion: planner moves(ms left at their feed), positions in axis units.
@@ -144,6 +145,7 @@ struct Machine : public IPanelMachine
   }
   bool IsSpindleRunning() override { return spindle_on; }
   uint32_t GetSpindleRpm() override { return rpm; }
+  bool IsSpindleRpmMeasured() override { return rpm_measured; }
   int32_t GetAuxOutputCount() override { return aux_count; }
   void SetPolling(bool on) override { polling = on; }
   void Realtime(uint8_t cmd) override { rt.push_back(cmd); pending.push_back(cmd); }
@@ -1377,6 +1379,31 @@ static void TestAux(void)
   CHECK(!b.m.aux_out[1]); // needs a new press
   b.Button(PANEL_BTN_TOOL_DECLAMP, false);
   b.Run(20u);
+  // Measured speed(spindle feedback in the controller): a measured 0
+  // confirms the stop, no spin-down wait; a turning spindle still refuses
+  b.m.rpm_measured = true;
+  b.m.spindle_on = true;
+  b.Run(20u);
+  b.m.spindle_on = false;
+  b.m.rpm = 120u; // M5 sent, still running down
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Declamp: spindle on");
+  CHECK(!b.m.aux_out[1]);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.m.rpm = 0u;
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(20u);
+  CHECK(b.m.lines.back() == "M64 P1\r");
+  CHECK(b.m.aux_out[1]);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.Run(20u);
+  CHECK(!b.m.aux_out[1]);
+  b.m.rpm_measured = false;
   // Disabled port, port beyond the controller's
   b.ctrl.Init();
   PanelCtrl::Config cfg;
@@ -1504,7 +1531,7 @@ static void TestRandom(uint32_t seed)
       case 10: case 11: b.Wheel((int32_t)(Rnd() % 41u) - 20); break;
       case 12: case 13: { uint32_t btn = held_btns[Rnd() % 4u]; b.Press(btn); b.Button(btn, true); } break;
       case 14: b.Button(held_btns[Rnd() % 4u], false); break;
-      case 15: b.m.spindle_on = (Rnd() % 3u) == 0u; b.m.rpm = (Rnd() % 4u == 0u) ? 500u : 0u; break;
+      case 15: b.m.spindle_on = (Rnd() % 3u) == 0u; b.m.rpm = (Rnd() % 4u == 0u) ? 500u : 0u; b.m.rpm_measured = (Rnd() % 4u) == 0u; break;
       case 16: b.m.aux_count = (Rnd() % 4u == 0u) ? -1 : (int32_t)(Rnd() % 4u); break;
       case 17:
         b.m.homing_enabled = (Rnd() % 4u) != 0u;
@@ -1532,13 +1559,13 @@ static void TestRandom(uint32_t seed)
     PanelLinkCore::Snapshot s = b.s;
     struct
     {
-      bool in_control, program_running, spindle_on, rep_estop, deaf, hold_answers, rep_homed_known;
+      bool in_control, program_running, spindle_on, rpm_measured, rep_estop, deaf, hold_answers, rep_homed_known;
       IPanelMachine::State state;
       uint32_t error, rpm;
       int32_t aux_count;
       std::string letters;
       bool rep_homed[6];
-    } pre = {b.m.in_control, b.m.program_running, b.m.spindle_on, b.m.rep_estop, b.m.deaf, b.m.hold_answers,
+    } pre = {b.m.in_control, b.m.program_running, b.m.spindle_on, b.m.rpm_measured, b.m.rep_estop, b.m.deaf, b.m.hold_answers,
              b.m.rep_homed_known, b.m.state, b.m.error, b.m.rpm, b.m.aux_count, b.m.letters, {}};
     for(int i = 0; i < 6; i++) pre.rep_homed[i] = b.m.rep_homed[i];
     uint32_t now = b.now;
@@ -1592,7 +1619,8 @@ static void TestRandom(uint32_t seed)
         if(port == 1)
         {
           CHECK(mode == PanelCtrl::MODE_JOG && !pre.spindle_on && pre.rpm == 0u);
-          CHECK((uint32_t)(now - spindle_seen_ms) >= 5000u);
+          // Spin-down wait only without a measured speed
+          CHECK(pre.rpm_measured || (uint32_t)(now - spindle_seen_ms) >= 5000u);
         }
         aux_lines++;
       }

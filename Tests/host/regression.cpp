@@ -280,9 +280,20 @@ void panel_fields_tests() {
          (GrblComm::HOMED_KNOWN | GrblComm::HOMED_ALL | GrblComm::HOMED_MASK_VALID | GrblComm::HOMED_AXES));
   parse("<Idle|MPos:0.000,0.000,0.000>");
   assert((comm.GetHomedInfo() & GrblComm::HOMED_KNOWN) != 0u);
-  // A controller restart forgets it
+  // Measured spindle speed: only the third FS: value counts
+  assert(!comm.IsSpindleActualSpeedReported());
+  parse("<Idle|MPos:0.000,0.000,0.000|FS:0,0>");
+  assert(!comm.IsSpindleActualSpeedReported() && comm.GetSpindleActualSpeed() == 0u);
+  parse("<Idle|MPos:0.000,0.000,0.000|FS:0,0,840>");
+  assert(comm.IsSpindleActualSpeedReported() && comm.GetSpindleActualSpeed() == 840u);
+  parse("<Idle|MPos:0.000,0.000,0.000|FS:0,1000>");
+  assert(!comm.IsSpindleActualSpeedReported() && comm.GetSpindleActualSpeed() == 0u);
+  parse("<Idle|MPos:0.000,0.000,0.000|FS:0,0,0>");
+  assert(comm.IsSpindleActualSpeedReported());
+  // A controller restart forgets it(and the homed state)
   parse("GrblHAL 1.1f ['$' or '$HELP' for help]");
   assert(comm.GetHomedInfo() == 0u);
+  assert(!comm.IsSpindleActualSpeedReported());
   // [AUX IO:din,dout,ain,aout] from $I: free digital outputs
   assert(comm.GetAuxOutputCount() == -1);
   parse("[AUX IO:4,3,0,0]");

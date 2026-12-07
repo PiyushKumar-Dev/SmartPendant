@@ -848,6 +848,14 @@ class GrblComm : public AppTask
     inline uint16_t GetSpindleActualSpeed() {return (uint16_t)spindle_rpm_actual.ToFixedPoint(1u);}
 
     // *************************************************************************
+    // ***   Public: IsSpindleActualSpeedReported function   *******************
+    // *************************************************************************
+    // True if the last FS: field had the measured speed: grblHAL reports it
+    // only with spindle feedback in the controller(report.c, get_data). An
+    // encoder wired to the drive alone doesn't count.
+    inline bool IsSpindleActualSpeedReported() {return spindle_actual_reported;}
+
+    // *************************************************************************
     // ***   Public: IsLatheDiameterMode function   ****************************
     // *************************************************************************
     inline bool IsLatheDiameterMode() {return grbl_xModeDiameter;}
@@ -1307,6 +1315,8 @@ class GrblComm : public AppTask
     // Spindle state
     Decimal32 spindle_rpm_programmed;
     Decimal32 spindle_rpm_actual;
+    // The last FS: field had the actual speed(third value)
+    bool    spindle_actual_reported = false;
     bool    spindle_on;
     bool    spindle_ccw;
     int32_t spindle_rpm_override;
