@@ -83,6 +83,12 @@ class PanelCtrl
     static constexpr uint32_t EVENT_MS = 2000u;
 
     // Settings(MODES.md section 7; read from NVM by the caller, M7)
+    // Setting limits(SetConfig() clamps, the Settings screen offers these)
+    static constexpr uint32_t MAX_FEED = 100000u;              // mm/min
+    static constexpr uint32_t MAX_COUNTS_PER_DETENT = 16u;
+    static constexpr int32_t MAX_AUX_PORT = 31;                // -1: disabled
+    static constexpr uint32_t MAX_DECLAMP_DELAY_MS = 60000u;
+
     struct Config
     {
       uint32_t jog_feed = 1000u;          // mm/min(degree/min rotary)
@@ -91,6 +97,8 @@ class PanelCtrl
       int32_t lube_port = 0;              // aux output, -1: disabled
       int32_t declamp_port = 1;           // aux output, -1: disabled
       uint32_t declamp_delay_ms = 5000u;  // spindle off this long before declamp
+      bool auto_control = false;          // take control when the link comes UP
+      bool enabled = true;                // false: the link is treated as LOST
     };
 
     // Mode selector positions(MODES.md section 3)
@@ -115,6 +123,11 @@ class PanelCtrl
     void SetConfig(const Config& c);
 
     // *************************************************************************
+    // ***   Public: GetConfig - settings as applied(clamped)   ***************
+    // *************************************************************************
+    inline const Config& GetConfig(void) const {return cfg;}
+
+    // *************************************************************************
     // ***   Public: Run - one cycle   *****************************************
     // *************************************************************************
     void Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t now_ms);
@@ -128,6 +141,16 @@ class PanelCtrl
     // ***   Public: GetMpgDiscarded - implausible wheel differences   ********
     // *************************************************************************
     inline uint32_t GetMpgDiscarded(void) const {return mpg_discarded;}
+
+    // *************************************************************************
+    // ***   Public: ModeText - mode, axis and MPG step for the status box   ***
+    // *************************************************************************
+    // From the confirmed selectors, e.g. "JOG X", "MPG Z x100", "MODE ?".
+    // At most MODE_TEXT_LEN characters.
+    static const char* ModeText(const panel_status_t& conf, char* buf, uint32_t size);
+
+    // Longest text ModeText() returns
+    static constexpr uint32_t MODE_TEXT_LEN = 10u;
 
   private:
     // A switch the controller should follow(toggles, coolant)
@@ -253,6 +276,12 @@ class PanelCtrl
     // Confirmed mode and axis selector positions last cycle
     uint8_t prev_mode = PANEL_SEL_INVALID;
     uint8_t prev_axis = PANEL_SEL_INVALID;
+
+    // PANEL_AUTO_CONTROL: control is still to be asked for in this link UP
+    bool auto_pending = false;
+    // The panel was disabled: baseline again when it is enabled(presses and
+    // wheel motion meanwhile are discarded, as after a link loss)
+    bool rebaseline = false;
 
     // Aux outputs and the declamp spin-down wait
     Aux aux[AUX_CNT] = {};

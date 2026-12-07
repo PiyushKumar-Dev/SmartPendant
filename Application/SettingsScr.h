@@ -81,8 +81,9 @@ class SettingsScr : public IScreen
 
   private:
     // Number of menu strings. Set to max number on tab - the Info tab with
-    // the link counters is the widest one.
-    static constexpr uint32_t MENU_ITEMS = 14u;
+    // the operator panel rows and the link counters is the widest one(1 + 8
+    // + 12); the General tab has 17.
+    static constexpr uint32_t MENU_ITEMS = 21u;
 
     // The Info tab always starts with the transport line, whatever follows
     // it - the counters below only exist in framed mode. Cancel on this row

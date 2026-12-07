@@ -75,6 +75,8 @@ struct Machine : public IPanelMachine
   bool spindle_on = false;
   uint32_t rpm = 0u;
   bool rpm_measured = false;          // FS: has the actual speed
+  uint32_t gain_calls = 0u;           // GainControl() calls
+  bool gain_pending = false;
   int32_t aux_count = 4;
   bool aux_out[8] = {false, false, false, false, false, false, false, false};
   // Motion: planner moves(ms left at their feed), positions in axis units.
@@ -146,6 +148,8 @@ struct Machine : public IPanelMachine
   bool IsSpindleRunning() override { return spindle_on; }
   uint32_t GetSpindleRpm() override { return rpm; }
   bool IsSpindleRpmMeasured() override { return rpm_measured; }
+  // Control is granted with a later status report, not at once
+  void GainControl() override { gain_calls++; gain_pending = true; }
   int32_t GetAuxOutputCount() override { return aux_count; }
   void SetPolling(bool on) override { polling = on; }
   void Realtime(uint8_t cmd) override { rt.push_back(cmd); pending.push_back(cmd); }
@@ -330,6 +334,7 @@ struct Machine : public IPanelMachine
   // One status report
   void Report(void)
   {
+    if(gain_pending) { gain_pending = false; in_control = true; }
     status_cnt++;
     rep_opt = opt_stop; rep_sb = single_block; rep_bd = block_delete; rep_flood = flood; rep_estop = estop_pin;
     if(ov_changed || (status_cnt % 10u) == 0u)
@@ -1482,6 +1487,191 @@ static void TestAxisSelector(void)
   Section("axis selector");
 }
 
+// Settings(M7): clamping, PANEL_ENABLE, PANEL_AUTO_CONTROL, the mode text
+static void TestSettings(void)
+{
+  // Clamped to usable values
+  {
+    PanelCtrl c;
+    c.Init();
+    PanelCtrl::Config cfg;
+    cfg.jog_feed = 0u;
+    cfg.zrn_feed = 0xFFFFFFFFu; // a negative value stored
+    cfg.counts_per_detent = 0u;
+    cfg.lube_port = -7;
+    cfg.declamp_port = 1000;
+    cfg.declamp_delay_ms = 0xFFFFFFF0u;
+    c.SetConfig(cfg);
+    CHECK(c.GetConfig().jog_feed == 1u);
+    CHECK(c.GetConfig().zrn_feed == PanelCtrl::MAX_FEED);
+    CHECK(c.GetConfig().counts_per_detent == 1u);
+    CHECK(c.GetConfig().lube_port == -1);
+    CHECK(c.GetConfig().declamp_port == -1);
+    CHECK(c.GetConfig().declamp_delay_ms == PanelCtrl::MAX_DECLAMP_DELAY_MS);
+    cfg.counts_per_detent = 100u;
+    c.SetConfig(cfg);
+    CHECK(c.GetConfig().counts_per_detent == PanelCtrl::MAX_COUNTS_PER_DETENT);
+    // Init() keeps the settings
+    c.Init();
+    CHECK(c.GetConfig().counts_per_detent == PanelCtrl::MAX_COUNTS_PER_DETENT);
+  }
+  // Jog feed from the settings
+  {
+    Bench b;
+    PanelCtrl::Config cfg;
+    cfg.jog_feed = 600u;
+    b.ctrl.SetConfig(cfg);
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+    b.Run(20u);
+    b.Press(PANEL_BTN_JOG_PLUS);
+    b.Button(PANEL_BTN_JOG_PLUS, true);
+    b.Run(20u);
+    CHECK(!b.m.lines.empty() && b.m.lines.back() == "$J=G91X600F60000");
+    b.Button(PANEL_BTN_JOG_PLUS, false);
+    b.Run(200u);
+  }
+  // PANEL_ENABLE off: the same as a lost link, without the message; on
+  // again, a held button needs a new press
+  {
+    Bench b;
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+    b.Run(20u);
+    b.Press(PANEL_BTN_JOG_PLUS);
+    b.Button(PANEL_BTN_JOG_PLUS, true);
+    b.Run(100u);
+    CHECK(b.m.jogging && b.m.polling);
+    size_t lines = b.m.lines.size();
+    PanelCtrl::Config cfg;
+    cfg.enabled = false;
+    b.ctrl.SetConfig(cfg);
+    b.Run(10u);
+    CHECK(!b.m.rt.empty() && b.m.rt.back() == IPanelMachine::CMD_JOG_CANCEL);
+    CHECK(!b.m.polling);
+    b.Run(500u);
+    CHECK(!b.m.jogging);
+    CHECK(b.m.lines.size() <= lines + 1u); // at most the segment in flight
+    CHECK(b.Msg() == "");
+    lines = b.m.lines.size();
+    b.Press(PANEL_BTN_FEED_HOLD);
+    b.Press(PANEL_BTN_RESET);
+    b.Run(50u);
+    CHECK(b.m.Count(IPanelMachine::CMD_FEED_HOLD) == 0u && b.m.resets == 0u);
+    cfg.enabled = true;
+    b.ctrl.SetConfig(cfg);
+    b.Run(200u);
+    CHECK(b.m.lines.size() == lines); // the held button doesn't start a jog
+    CHECK(b.m.Count(IPanelMachine::CMD_FEED_HOLD) == 0u && b.m.resets == 0u); // presses meanwhile discarded
+    CHECK(b.m.polling);
+    b.Button(PANEL_BTN_JOG_PLUS, false);
+    b.Run(20u);
+    b.Press(PANEL_BTN_JOG_PLUS);
+    b.Button(PANEL_BTN_JOG_PLUS, true);
+    b.Run(20u);
+    CHECK(b.m.lines.size() > lines && b.m.lines.back() == "$J=G91X1000F100000");
+    b.Button(PANEL_BTN_JOG_PLUS, false);
+    b.Run(200u);
+    // An aux output believed ON goes off when the panel is disabled
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+    b.Run(300u);
+    b.Press(PANEL_BTN_LUBE);
+    b.Button(PANEL_BTN_LUBE, true);
+    b.Run(30u);
+    CHECK(b.m.aux_out[0]);
+    cfg.enabled = false;
+    b.ctrl.SetConfig(cfg);
+    b.Run(30u);
+    CHECK(!b.m.aux_out[0]);
+    CHECK(b.m.lines.back() == "M65 P0\r");
+    CHECK(NoViolations(b));
+  }
+  // PANEL_AUTO_CONTROL: once per link UP, mode not Cancel, not in control
+  {
+    Bench b;
+    PanelCtrl::Config cfg;
+    cfg.auto_control = true;
+    b.ctrl.SetConfig(cfg);
+    b.m.in_control = false;
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+    b.Run(100u);
+    CHECK(b.m.gain_calls == 1u);
+    CHECK(b.m.in_control);
+    // Released later: not asked again until the link comes UP again
+    b.m.in_control = false;
+    b.Run(500u);
+    CHECK(b.m.gain_calls == 1u);
+    b.s.up = false;
+    b.Run(50u);
+    b.s.up = true;
+    b.s.generation++;
+    b.Run(50u);
+    CHECK(b.m.gain_calls == 2u);
+    // Mode Cancel at UP: not asked, also when the mode changes afterwards
+    b.m.in_control = false;
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+    b.s.up = false;
+    b.Run(50u);
+    b.s.up = true;
+    b.s.generation++;
+    b.Run(50u);
+    b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+    b.Run(100u);
+    CHECK(b.m.gain_calls == 2u);
+    // Already in control: never asked(the software command is a toggle)
+    b.m.in_control = true;
+    b.s.up = false;
+    b.Run(50u);
+    b.s.up = true;
+    b.s.generation++;
+    b.Run(50u);
+    CHECK(b.m.gain_calls == 2u);
+    // State unknown at UP: asked when it is known
+    b.m.in_control = false;
+    b.s.up = false;
+    b.Run(50u);
+    b.m.state = IPanelMachine::ST_UNKNOWN;
+    b.s.up = true;
+    b.s.generation++;
+    b.Run(50u);
+    CHECK(b.m.gain_calls == 2u);
+    b.m.state = IPanelMachine::ST_IDLE;
+    b.Run(50u);
+    CHECK(b.m.gain_calls == 3u);
+    // Off(the default): never
+    Bench d;
+    d.m.in_control = false;
+    d.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+    d.Run(100u);
+    CHECK(d.m.gain_calls == 0u);
+  }
+  // Mode text for the status box
+  {
+    panel_status_t c;
+    std::memset(&c, 0, sizeof(c));
+    char buf[PanelCtrl::MODE_TEXT_LEN + 1u];
+    auto text = [&](uint8_t mode, uint8_t axis, uint8_t step) {
+      c.sel[PANEL_SEL_MODE] = mode; c.sel[PANEL_SEL_AXIS] = axis; c.sel[PANEL_SEL_RAPID_STEP] = step;
+      return std::string(PanelCtrl::ModeText(c, buf, sizeof(buf)));
+    };
+    CHECK(text(1u, 1u, 1u) == "CANCEL");
+    CHECK(text(2u, 1u, 1u) == "SGL BLOCK");
+    CHECK(text(3u, 1u, 1u) == "JOG X");
+    CHECK(text(4u, 3u, 3u) == "MPG Z x100");
+    CHECK(text(4u, 5u, 4u) == "MPG C x1k");
+    CHECK(text(4u, 2u, PANEL_SEL_INVALID) == "MPG Y x?");
+    CHECK(text(5u, 4u, 1u) == "ZRN B");
+    CHECK(text(6u, PANEL_SEL_INVALID, 1u) == "HOME ?");
+    CHECK(text(6u, 7u, 1u) == "HOME ?");
+    CHECK(text(7u, 1u, 1u) == "MODE ?");
+    CHECK(text(PANEL_SEL_INVALID, 1u, 1u) == "MODE ?");
+    // Every combination fits
+    for(uint32_t md = 0u; md < 256u; md++)
+      for(uint32_t ax = 0u; ax < 10u; ax++)
+        for(uint32_t st = 0u; st < 6u; st++)
+          CHECK(text((uint8_t)md, (uint8_t)ax, (uint8_t)st).size() <= PanelCtrl::MODE_TEXT_LEN);
+  }
+  Section("settings, enable, auto control, mode text");
+}
+
 // Random run: invariants over a long random sequence of panel inputs and
 // controller states
 static void TestRandom(uint32_t seed)
@@ -1494,6 +1684,7 @@ static void TestRandom(uint32_t seed)
   uint32_t no_motion_cycles = 0u, quiet_cycles = 0u;
   uint32_t spindle_seen_ms = 0u;
   uint32_t generation = b.s.generation;
+  bool was_up = true;
   int failures_before = failures;
   size_t jog_lines = 0u, mpg_lines = 0u, zrn_lines = 0u, home_lines = 0u, aux_lines = 0u;
   static const uint32_t held_btns[4] = {PANEL_BTN_JOG_PLUS, PANEL_BTN_JOG_MINUS, PANEL_BTN_LUBE, PANEL_BTN_TOOL_DECLAMP};
@@ -1542,6 +1733,15 @@ static void TestRandom(uint32_t seed)
       case 18: b.m.accept_lines = (Rnd() % 8u) != 0u; break;
       case 19: b.m.refuse_jog = (Rnd() % 16u) == 0u; break;
       case 20: b.m.hold_answers = (Rnd() % 16u) == 0u; break;
+      case 21:
+      {
+        // Settings changed meanwhile(PANEL_ENABLE, PANEL_AUTO_CONTROL)
+        PanelCtrl::Config cfg = b.ctrl.GetConfig();
+        cfg.enabled = (Rnd() % 8u) != 0u;
+        cfg.auto_control = (Rnd() & 1u) != 0u;
+        b.ctrl.SetConfig(cfg);
+        break;
+      }
       default: break;
     }
     // A confirmed press of Cycle Start sometimes
@@ -1569,9 +1769,13 @@ static void TestRandom(uint32_t seed)
              b.m.rep_homed_known, b.m.state, b.m.error, b.m.rpm, b.m.aux_count, b.m.letters, {}};
     for(int i = 0; i < 6; i++) pre.rep_homed[i] = b.m.rep_homed[i];
     uint32_t now = b.now;
-    bool up = s.up;
-    if(up && (s.generation != generation)) spindle_seen_ms = now;
+    // PANEL_ENABLE off is a lost link
+    bool up = s.up && b.ctrl.GetConfig().enabled;
+    // PanelCtrl baselines(the spin-down wait starts over) when the link comes
+    // UP again or the panel is enabled again
+    if(up && ((s.generation != generation) || !was_up)) spindle_seen_ms = now;
     if(up) generation = s.generation;
+    was_up = up;
     if(pre.spindle_on || (pre.rpm != 0u) || (pre.state == IPanelMachine::ST_UNKNOWN)) spindle_seen_ms = now;
     uint8_t mode = panel_sel_check(PANEL_SEL_MODE, s.confirmed.sel[PANEL_SEL_MODE]);
     if(mode == PANEL_SEL_INVALID || mode > PanelCtrl::MODE_HOME) mode = PanelCtrl::MODE_CANCEL;
@@ -1699,6 +1903,7 @@ int main(int argc, char** argv)
   TestZrnHome();
   TestAux();
   TestAxisSelector();
+  TestSettings();
   TestRandom(seed);
   if(failures != 0)
   {

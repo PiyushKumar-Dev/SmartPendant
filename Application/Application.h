@@ -243,6 +243,9 @@ class Application : public AppTask
     // Operator panel message shown in place of status_str(the String keeps
     // the pointer, so the text lives here)
     char panel_msg[PanelCtrl::MSG_LEN + 1u] = {0};
+    // Operator panel mode, axis and step shown in place of the link state
+    // while the link is UP(the String keeps the pointer)
+    char panel_mode[PanelCtrl::MODE_TEXT_LEN + 1u] = {0};
     // Callback marker of PanelCycleStart(), only its address is used
     uint8_t panel_cycle_start = 0u;
 

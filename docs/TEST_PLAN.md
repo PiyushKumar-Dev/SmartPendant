@@ -1,6 +1,8 @@
 # Bench and machine commissioning tests
 
-Status: section 2 (selector test chart) written 2026-12-07 at the owner's request. The other sections come in milestone M7 (AGENT_PROMPT.md section 9).
+Status: complete, milestone M7 (2026-12-07). Section 2 (selector test chart) was written first, at the owner's request.
+
+Order: sections 1-4 on the bench (no machine motion), then sections 5-7 on the machine.
 
 Nothing in this document is done by the software developer: every step is done by the owner, on the bench or on the machine.
 
@@ -8,7 +10,8 @@ Nothing in this document is done by the software developer: every step is done b
 
 ## 1. Before you start
 
-- The panel firmware (PanelMCU) is flashed and the panel is wired to the pendant.
+- Both boards are flashed ([BUILD_FLASH.md](BUILD_FLASH.md)) and the panel is wired to the pendant (BUILD_FLASH section 6).
+- The controller has `$10=511` and `$22=3` (LIMITATIONS.md section 5).
 - Have a multimeter (continuity / beep mode) and a printed copy of section 2.
 - Tick each box as you go. Write down anything that does not match: a wrong row means the code table in `PanelMCU/App/config.c` must change. That is a table edit, not a code change.
 
@@ -40,7 +43,7 @@ Do this first. It checks the switch and the wiring, without any firmware.
 2. Turn each selector slowly through all positions.
 3. **The panel LED must never blink at 2 Hz** while the selector rests on a position. A 2 Hz blink means the panel read a code that is not in its table (an invalid position). It is normal for it to flash briefly *between* two positions.
 4. Feed override, Spindle override and Rapid: on the pendant's Override screen, the percentage must follow the selector as in the "Meaning" column. This also works without the pendant in control.
-5. Axis and Mode: the pendant will show the position read for every selector on a "Panel inputs" line (added in milestone M7). Write what it shows in the "Pendant shows" column.
+5. On the pendant: **Settings → Info**, row **"Panel inputs"**. It shows the position the pendant reads for every selector: `A` axis, `M` mode, `F` feed override, `R` rapid/MPG step, `S` spindle override, e.g. `A3 M5 F10 R2 S11`; `?` means invalid. It is refreshed once a second. Write what it shows in the "Pendant shows" column. The top line of the status box also shows the mode and axis (e.g. `JOG X`, `MPG Z x100`).
 
 ### 2.1 Axis (DPP03 007N20R, 8 positions)
 
@@ -119,3 +122,76 @@ Do this first. It checks the switch and the wiring, without any firmware.
 | 15 | 120 % | **closed** | open | open | **closed** | ☐ | | ☐ |
 | 16 | 125 % | open | open | open | **closed** | ☐ | | ☐ |
 
+---
+
+## 3. Link and buttons (bench, machine not moving)
+
+Pendant: **Settings → Info** shows the panel rows (refreshed once a second).
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 3.1 | Everything on, wait 2 s | Status box top line green with the mode (e.g. `CANCEL`). Info: "Panel link" `PANEL OK`, "Panel frames" counting up, "Panel CRC errors" 0, "Panel frames lost" 0 or a few at start-up. | ☐ |
+| 3.2 | Press and hold each push button in turn; flip each toggle switch | Info "Panel buttons": the digit of that button turns to 1 (left to right B0 ... B11: E-stop, Reset, Opt Stop, Block Delete, Manual Rapid, Jog +, Jog −, Cycle Start, Feed Hold, Coolant, Tool Declamp, Lube). Only that digit. | ☐ |
+| 3.3 | Press E-stop (B0) | "Panel buttons" B0 = 1, status box: "E-stop active". Release: back to 0 and the message goes. **This is monitoring only: the machine E-stop circuit must also stop the machine without the pendant (check it separately).** | ☐ |
+| 3.4 | Unplug the panel cable at the pendant | Within 0.1 s: top line `PANEL LOST` (yellow), message "Panel link lost". Plug it back: `PANEL OK` again within a second. Info "Panel link losses" went up by 1. | ☐ |
+| 3.5 | Switch the panel off and on | `PANEL LOST`, then `PANEL OK` after its start-up (fast LED blink first). | ☐ |
+| 3.6 | Settings → General → "Operator panel" → disabled | Top line `PANEL OFF` within a second; panel buttons do nothing. Set it back to enabled. | ☐ |
+| 3.7 | Hold Jog + while powering the panel on | The panel reports an input fault (LED double flash, pendant "Panel input fault"); nothing moves. Release: normal. | ☐ |
+
+## 4. Real-time functions (bench, controller connected, machine not moving)
+
+These work also when the pendant is not in control.
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 4.1 | Turn the feed override selector through 10 ... 160 % and the spindle selector through 50 ... 125 % | Override screen follows within a second, never overshoots. | ☐ |
+| 4.2 | Mode not MPG: rapid selector 1, 2, 3, 4 | Rapid override 25 %, 50 %, 100 %, unchanged. | ☐ |
+| 4.3 | Opt Stop and Block Delete toggles (pendant in control, so `$I` was read) | `Pn:` shows `T` / `L` following the switch; or "ctrl switch" if the controller has its own switch. | ☐ |
+| 4.4 | Mode Single Block, then back to Mode Cancel | Single block on in the controller, then off. | ☐ |
+| 4.5 | Coolant switch on, off | Flood coolant on, off (only on a change of the switch). | ☐ |
+| 4.6 | Feed Hold, Cycle Start, Reset in IDLE | Nothing harmful; Reset clears an error message ("Error N: press Reset"). | ☐ |
+
+## 5. Machine tests (machine powered, axes free, a hand on the machine E-stop)
+
+Start with low speeds: Settings → General → "Panel jog feed" 500 mm/min, "Panel ZRN feed" 500 mm/min. Press the MPG button on the pendant to take control first (or set "Panel takes control" to enabled).
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 5.1 | Mode Jog, axis X, hold Jog + for 2 s, release | X moves + at the jog feed, stops at once on release (less than about 0.12 s of travel after release). | ☐ |
+| 5.2 | Jog −, the same | X moves −. | ☐ |
+| 5.3 | Hold Jog +, then also press Jog − | Stops. | ☐ |
+| 5.4 | Hold Jog +, turn the mode or axis selector | Stops. Pressing again after the change is needed. | ☐ |
+| 5.5 | Hold Jog +, unplug the panel cable | Stops within 0.1 s plus at most 2 segments. | ☐ |
+| 5.6 | Hold Jog +, press Feed Hold | Stops. | ☐ |
+| 5.7 | Hold Manual Rapid and Jog +, rapid selector 1 (25 %) | X at 25 % of its maximum rate (`$110`). | ☐ |
+| 5.8 | Repeat 5.1 for Y, Z, and B/C if fitted | Each axis moves in the right direction. | ☐ |
+| 5.9 | Mode MPG, axis X, step 1 (x1), turn the wheel one click | X moves 0.001 mm (or 0.0001 in). **If one click moves 4× or ¼× that, "MPG counts/detent" is wrong**: set it so one click is one step (default 4). | ☐ |
+| 5.10 | Step 2, 3, 4 | One click = 0.01 / 0.1 / 1 mm. Clockwise = + direction. | ☐ |
+| 5.11 | Spin the wheel fast at step 4 and stop | The axis stops within about 0.2 s of the wheel. | ☐ |
+| 5.12 | Mode Home, axis X, press Jog + | `$HX`: X homes alone. With `$22` bit 1 off the pendant refuses ("1-axis homing off $22"). | ☐ |
+| 5.13 | Mode ZRN, axis X (homed), press Jog +, release | X goes to machine zero and stops there. Press again while moving: stops. An axis not homed: "Axis not referenced". | ☐ |
+| 5.14 | Jog an axis to a soft limit | With `$40=1`: stops at the limit. With `$40=0`: "Error 15: press Reset"; Reset clears it. | ☐ |
+
+## 6. Aux outputs and noise (machine)
+
+Lube and Declamp ports: Settings → General → "Lube aux port", "Declamp aux port" (`-1` = disabled). They must be the controller's aux output numbers the devices are wired to.
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 6.1 | IDLE, hold Lube | Lube output on while held, off on release. In a program or while jogging: refused ("Lube: only when idle"). | ☐ |
+| 6.2 | Mode Jog, spindle running, hold Tool Declamp | Refused: "Declamp: spindle on". The drawbar stays clamped. | ☐ |
+| 6.3 | Stop the spindle (M5) and **at once** hold Tool Declamp | **Tells which spindle feedback grblHAL has.** "Declamp: wait spindle" = no measured speed: the panel waits "Declamp spin-down" (default 5000 ms) after the stop; set it longer than the drive needs to stop the spindle. Declamp at once after the spindle shows 0 rpm = the controller measures the speed. Write down which: ________ | ☐ |
+| 6.4 | After the wait, hold Tool Declamp; release | Declamp on while held, clamp on release. | ☐ |
+| 6.5 | Declamped, try to start the spindle from the pendant | The panel clamps at once (the output goes off when the spindle reports on). **The spindle can still start: this is not an interlock (LIMITATIONS.md section 1).** | ☐ |
+| 6.6 | Unplug the panel cable while holding Lube | Output goes off. | ☐ |
+| 6.7 | Spindle at maximum speed for 10 minutes, coolant pump and axis motors running | Info: "Panel CRC errors" and "Panel link losses" don't grow (a few CRC errors are harmless; link losses mean the cable needs better routing or shielding, BUILD_FLASH section 6). | ☐ |
+
+## 7. Program run (machine)
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 7.1 | Load a program in Program Sender, press Cycle Start on the panel | The program starts, the same as the pendant's own Run. | ☐ |
+| 7.2 | Feed Hold, then Cycle Start | Pauses, resumes. | ☐ |
+| 7.3 | Turn the feed override while running | Feed follows. | ☐ |
+| 7.4 | Press Jog +, Lube, Declamp while running | Nothing happens (refused; Lube shows "Lube: only when idle"). | ☐ |
+| 7.5 | Reset while running | Program stops (controller soft reset). | ☐ |

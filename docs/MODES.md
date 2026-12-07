@@ -260,17 +260,23 @@ Only a modifier in Jog mode (section 4.3): jog at the axis maximum × the rapid 
 
 ## 7. New settings (M7, General tab, IDs 9-17, N3)
 
-| ID | Setting | Default | Notes |
-|---|---|---|---|
-| 9 | `PANEL_ENABLE` | 1 | 0: the link is ignored, no panel commands |
-| 10 | `PANEL_TIMEOUT_MS` | 100 | Link LOST after this long without a valid STATUS |
-| 11 | `PANEL_JOG_FEED` | 1000 mm/min | Clamped to the axis maximum |
-| 12 | `PANEL_ZRN_FEED` | 1000 mm/min | Clamped to the axis maximum (F7) |
-| 13 | `PANEL_MPG_COUNTS_PER_DETENT` | 4 | VERIFY on the real wheel |
-| 14 | `PANEL_AUTO_CONTROL` | 0 | §7 of AGENT_PROMPT |
-| 15 | `PANEL_AUX_LUBE_PORT` | 0 | |
-| 16 | `PANEL_AUX_DECLAMP_PORT` | 1 | Section 6.3; can be set to disabled |
-| 17 | `PANEL_DECLAMP_DELAY_MS` | 5000 | Spin-down wait, section 6.3 |
+Rows 9-17 of Settings → General, in this order. They apply within a second (PanelLink reads them again every second), no reboot. PanelCtrl clamps a stored value to the range below.
+
+| ID | Setting | Row name | Default | Range | Notes |
+|---|---|---|---|---|---|
+| 9 | `PANEL_ENABLE` | Operator panel | enabled | enabled / disabled | Disabled: the link is treated as LOST (motion cancelled, aux outputs off, no panel commands), without the "Panel link lost" message; the top line shows `PANEL OFF`. Enabled again: presses and wheel motion meanwhile are discarded, held buttons need a new press. |
+| 10 | `PANEL_TIMEOUT_MS` | Panel timeout | 100 ms | 50-1000 ms | Link LOST after this long without a valid STATUS |
+| 11 | `PANEL_JOG_FEED` | Panel jog feed | 1000 mm/min | 1-100000 | Clamped to the axis maximum |
+| 12 | `PANEL_ZRN_FEED` | Panel ZRN feed | 1000 mm/min | 1-100000 | Clamped to the axis maximum (F7) |
+| 13 | `PANEL_MPG_COUNTS_PER_DETENT` | MPG counts/detent | 4 | 1-16 | VERIFY on the real wheel (TEST_PLAN 5.9) |
+| 14 | `PANEL_AUTO_CONTROL` | Panel takes control | disabled | enabled / disabled | §7 of AGENT_PROMPT: `GainControl()` once per link UP, when the mode isn't Mode Cancel, the pendant isn't in control and the state is known (the software command is a toggle, so never while in control) |
+| 15 | `PANEL_AUX_LUBE_PORT` | Lube aux port | 0 | -1 (disabled) - 31 | |
+| 16 | `PANEL_AUX_DECLAMP_PORT` | Declamp aux port | 1 | -1 (disabled) - 31 | Section 6.3 |
+| 17 | `PANEL_DECLAMP_DELAY_MS` | Declamp spin-down | 5000 ms | 0-60000 ms | Spin-down wait without a measured speed, section 6.3 |
+
+**Info tab** (Settings → Info, refreshed once a second), after the Transport row: Panel link, Panel buttons (B0 ... B11 left to right, 1 = active), Panel inputs (selector positions `A M F R S`, `?` invalid; TEST_PLAN section 2 Step B), Panel frames, Panel CRC errors, Panel frames lost, Panel link losses, MPG discarded.
+
+**Status box top line** (AGENT_PROMPT 6.13): while the link is UP with real inputs, the mode, axis and MPG step from the confirmed selectors in green (`CANCEL`, `SGL BLOCK`, `JOG X`, `MPG Z x100`, `ZRN B`, `HOME ?`, `MODE ?`); otherwise the link state in yellow (`NO PANEL`, `PANEL LOST`, `PANEL SIM`, `PANEL FLT`, `PANEL VER?`, `PANEL OFF`). Messages (section 8) are on the bottom line.
 
 IDs are permanent once released (CLAUDE.md NVM rules). One build (USB removed), so the rows always exist; the F10 note "only with `PANEL_LINK_ENABLED`" no longer applies.
 
@@ -278,7 +284,7 @@ IDs are permanent once released (CLAUDE.md NVM rules). One build (USB removed), 
 
 ## 8. Messages
 
-Shown in place of the controller status on the status box bottom line (22 characters, `PanelCtrl::MSG_LEN`). One at a time, the first of this list that applies. The link state itself is always shown on the top line (`NO PANEL`, `PANEL OK`, `PANEL SIM`, `PANEL FLT`, `PANEL LOST`, `PANEL VER?`).
+Shown in place of the controller status on the status box bottom line (22 characters, `PanelCtrl::MSG_LEN`). One at a time, the first of this list that applies. The link state, or the mode while UP, is always shown on the top line (section 7).
 
 | Message | When |
 |---|---|

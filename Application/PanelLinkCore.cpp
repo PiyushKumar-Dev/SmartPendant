@@ -88,10 +88,20 @@ void PanelLinkCore::Receive(const uint8_t* data, uint32_t size, uint32_t now_ms)
 void PanelLinkCore::Check(uint32_t now_ms)
 {
   // Unsigned difference: works across the 49.7 day wrap
-  if(snap.seen && ((uint32_t)(now_ms - last_rx_ms) >= TIMEOUT_MS))
+  if(snap.seen && ((uint32_t)(now_ms - last_rx_ms) >= timeout_ms))
   {
     Lose();
   }
+}
+
+// *****************************************************************************
+// ***   Public: SetTimeout   **************************************************
+// *****************************************************************************
+void PanelLinkCore::SetTimeout(uint32_t ms)
+{
+  if(ms < TIMEOUT_MIN_MS) ms = TIMEOUT_MIN_MS;
+  if(ms > TIMEOUT_MAX_MS) ms = TIMEOUT_MAX_MS;
+  timeout_ms = ms;
 }
 
 // *****************************************************************************
@@ -101,7 +111,7 @@ void PanelLinkCore::ProcessStatus(const panel_status_t& status, uint8_t seq, uin
 {
   bool consecutive = have_prev && ((uint8_t)(prev_seq + 1u) == seq);
   // A late frame after a timeout must not be paired with the one before it
-  if(snap.seen && ((uint32_t)(now_ms - last_rx_ms) >= TIMEOUT_MS))
+  if(snap.seen && ((uint32_t)(now_ms - last_rx_ms) >= timeout_ms))
   {
     Lose();
     consecutive = false;

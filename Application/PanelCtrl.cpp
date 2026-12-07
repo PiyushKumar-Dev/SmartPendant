@@ -33,7 +33,16 @@ void PanelCtrl::Init(void)
 void PanelCtrl::SetConfig(const Config& c)
 {
   cfg = c;
-  if(cfg.counts_per_detent == 0u) cfg.counts_per_detent = 1u;
+  // Settings come from EEPROM: anything stored is clamped to a usable range
+  if(cfg.jog_feed < 1u) cfg.jog_feed = 1u;
+  if(cfg.jog_feed > MAX_FEED) cfg.jog_feed = MAX_FEED;
+  if(cfg.zrn_feed < 1u) cfg.zrn_feed = 1u;
+  if(cfg.zrn_feed > MAX_FEED) cfg.zrn_feed = MAX_FEED;
+  if(cfg.counts_per_detent < 1u) cfg.counts_per_detent = 1u;
+  if(cfg.counts_per_detent > MAX_COUNTS_PER_DETENT) cfg.counts_per_detent = MAX_COUNTS_PER_DETENT;
+  if((cfg.lube_port < 0) || (cfg.lube_port > MAX_AUX_PORT)) cfg.lube_port = -1;
+  if((cfg.declamp_port < 0) || (cfg.declamp_port > MAX_AUX_PORT)) cfg.declamp_port = -1;
+  if(cfg.declamp_delay_ms > MAX_DECLAMP_DELAY_MS) cfg.declamp_delay_ms = MAX_DECLAMP_DELAY_MS;
 }
 
 // *****************************************************************************
@@ -43,18 +52,21 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
 {
   msg[0] = '\0';
   run_ms = now_ms;
+  // PANEL_ENABLE off: the link is ignored, the same as LOST
+  bool up = s.up && cfg.enabled;
   // Fresh status for the closed loops below, also without control(N1)
-  m.SetPolling(s.up);
+  m.SetPolling(up);
   // Answer to the line in flight, also while the link is down
   CheckLine(m, now_ms);
   IPanelMachine::State st = m.GetState();
 
   // Gate 1: link. Motion stops, aux outputs go off; nothing else is sent.
   // Presses made meanwhile are discarded by the baseline when it comes back.
-  if(!s.up)
+  if(!up)
   {
     StopMotion(m);
-    if(s.version_mismatch) SetMsg("Panel version mismatch");
+    if(!cfg.enabled) rebaseline = true;
+    else if(s.version_mismatch) SetMsg("Panel version mismatch");
     else if(s.seen) SetMsg("Panel link lost");
     else
     {
@@ -64,8 +76,9 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
     AuxOutputs(m, st, nullptr, nullptr, MODE_CANCEL, true, now_ms);
     return;
   }
-  if(s.generation != generation)
+  if((s.generation != generation) || rebaseline)
   {
+    rebaseline = false;
     Baseline(s, now_ms);
   }
 
@@ -139,6 +152,14 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
     {
       aux[i].latch = false;
     }
+  }
+  // PANEL_AUTO_CONTROL(AGENT_PROMPT section 7): the link came UP with a mode
+  // other than Mode Cancel. Once per UP, only while not in control(the
+  // software command toggles) and with a known state; Mode Cancel at UP ends it.
+  if(auto_pending && (st != IPanelMachine::ST_UNKNOWN))
+  {
+    auto_pending = false;
+    if((mode != MODE_CANCEL) && (!m.IsInControl())) m.GainControl();
   }
   bool motion_mode = (mode == MODE_JOG) || (mode == MODE_MPG) || (mode == MODE_ZRN) || (mode == MODE_HOME);
   uint8_t axis = 0u;
@@ -279,6 +300,8 @@ void PanelCtrl::Baseline(const PanelLinkCore::Snapshot& s, uint32_t now_ms)
   prev_axis = s.confirmed.sel[PANEL_SEL_AXIS];
   // The spin-down wait starts over: nothing is known about the time before
   spindle_off_ms = now_ms;
+  // PANEL_AUTO_CONTROL: once per link UP
+  auto_pending = cfg.auto_control;
 }
 
 // *****************************************************************************
@@ -1171,4 +1194,39 @@ void PanelCtrl::SetMsg(const char* text)
   {
     (void)snprintf(msg, sizeof(msg), "%s", text);
   }
+}
+
+// *****************************************************************************
+// ***   Public: ModeText   ****************************************************
+// *****************************************************************************
+const char* PanelCtrl::ModeText(const panel_status_t& conf, char* buf, uint32_t size)
+{
+  // Mode selector positions 1-6(MODES.md section 3), axis 1-5: X Y Z B C
+  static const char* const mode_str[MODE_HOME] = {"CANCEL", "SGL BLOCK", "JOG", "MPG", "ZRN", "HOME"};
+  static const char axis_str[5u] = {'X', 'Y', 'Z', 'B', 'C'};
+  static const char* const step_str[4u] = {"x1", "x10", "x100", "x1k"};
+  if((buf != nullptr) && (size != 0u))
+  {
+    uint8_t mode = panel_sel_check(PANEL_SEL_MODE, conf.sel[PANEL_SEL_MODE]);
+    uint8_t axis = panel_sel_check(PANEL_SEL_AXIS, conf.sel[PANEL_SEL_AXIS]);
+    uint8_t step = panel_sel_check(PANEL_SEL_RAPID_STEP, conf.sel[PANEL_SEL_RAPID_STEP]);
+    char a = ((axis >= 1u) && (axis <= 5u)) ? axis_str[axis - 1u] : '?';
+    if((mode == PANEL_SEL_INVALID) || (mode < MODE_CANCEL) || (mode > MODE_HOME))
+    {
+      (void)snprintf(buf, size, "MODE ?");
+    }
+    else if(mode == MODE_MPG)
+    {
+      (void)snprintf(buf, size, "MPG %c %s", a, ((step >= 1u) && (step <= 4u)) ? step_str[step - 1u] : "x?");
+    }
+    else if((mode == MODE_JOG) || (mode == MODE_ZRN) || (mode == MODE_HOME))
+    {
+      (void)snprintf(buf, size, "%s %c", mode_str[mode - 1u], a);
+    }
+    else
+    {
+      (void)snprintf(buf, size, "%s", mode_str[mode - 1u]);
+    }
+  }
+  return buf;
 }

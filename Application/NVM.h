@@ -55,6 +55,17 @@ class NVM
       AUTO_MPG_ON_START = 6,
       SAVE_SCRIPT_RESULT = 7,
       SCREEN_INVERT = 8,
+      // Operator panel(docs/MODES.md section 7). Rows of the General tab:
+      // they must follow SCREEN_INVERT one by one.
+      PANEL_ENABLE = 9,
+      PANEL_TIMEOUT_MS = 10,
+      PANEL_JOG_FEED = 11,
+      PANEL_ZRN_FEED = 12,
+      PANEL_MPG_COUNTS_PER_DETENT = 13,
+      PANEL_AUTO_CONTROL = 14,
+      PANEL_AUX_LUBE_PORT = 15,
+      PANEL_AUX_DECLAMP_PORT = 16,
+      PANEL_DECLAMP_DELAY_MS = 17,
       // MPG
       MPG_MATCH_SPEED_LIMITS = 32,
       MPG_METRIC_FEED_1 = 33,

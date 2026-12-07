@@ -44,6 +44,7 @@ class PanelMachine : public IPanelMachine
     uint32_t GetStatusCount() override;
     uint32_t GetOverrideCount() override;
     void SetPolling(bool on) override;
+    void GainControl() override;
     void Realtime(uint8_t cmd) override;
     void Reset() override;
     void CycleStart() override;

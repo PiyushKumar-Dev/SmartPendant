@@ -184,7 +184,22 @@ static void TestTimeout(void)
   CHECK(w.S().up);
   w.Wait(1u);
   CHECK(!w.S().up);
-  Section("timeout, late frame, time wrap");
+  // Configured timeout(PANEL_TIMEOUT_MS), clamped, kept by Init()
+  Link c;
+  c.core.SetTimeout(300u);
+  CHECK(c.core.GetTimeout() == 300u);
+  c.core.Init();
+  CHECK(c.core.GetTimeout() == 300u);
+  c.Status(s); c.Status(s); c.Status(s);
+  c.Wait(299u);
+  CHECK(c.S().up);
+  c.Wait(1u);
+  CHECK(!c.S().up);
+  c.core.SetTimeout(1u);
+  CHECK(c.core.GetTimeout() == PanelLinkCore::TIMEOUT_MIN_MS);
+  c.core.SetTimeout(100000u);
+  CHECK(c.core.GetTimeout() == PanelLinkCore::TIMEOUT_MAX_MS);
+  Section("timeout, late frame, time wrap, configured timeout");
 }
 
 static void TestConfirm(void)

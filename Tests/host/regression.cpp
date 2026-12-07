@@ -337,7 +337,7 @@ void host_command_tests() {
     return std::string(raw.outgoing.back().begin(), raw.outgoing.back().end());
   };
   char version[64];
-  snprintf(version, sizeof(version), ";$SMARTPENDANT:VERSION=%d.%03d.%d\r", VERSION_MAJOR, VERSION_MINOR, VERSION_BUILD);
+  snprintf(version, sizeof(version), ";$SMARTPENDANT:VERSION=%d.%03d.%d" VERSION_SUFFIX "\r", VERSION_MAJOR, VERSION_MINOR, VERSION_BUILD);
   // Command text inside a controller message isn't a command
   parse("[MSG:[SMARTPENDANT:BOOTLOADER]]");
   parse("[MSG:[SMARTPENDANT:VERSION]]");

@@ -136,6 +136,9 @@ class IPanelMachine
     // *** Commands ************************************************************
     // Poll the status also without control(while the panel link is UP)
     virtual void SetPolling(bool on) = 0;
+    // Ask for MPG control, the way the MPG button does(PANEL_AUTO_CONTROL).
+    // Only while not in control: the software command is a toggle.
+    virtual void GainControl() = 0;
     // One real-time byte(CMD_*)
     virtual void Realtime(uint8_t cmd) = 0;
     // Soft reset: also reopens the command path

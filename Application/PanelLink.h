@@ -75,12 +75,27 @@ class PanelLink : public AppTask
     // *************************************************************************
     static inline const char* GetStatusText(const PanelLinkCore::Snapshot& s) {return PanelLinkCore::StatusText(s);}
 
+    // *************************************************************************
+    // ***   Public: IsEnabled - PANEL_ENABLE as applied   *********************
+    // *************************************************************************
+    // One byte, written by this task only: read without the mutex
+    inline bool IsEnabled(void) const {return enabled;}
+
+    // *************************************************************************
+    // ***   Public: GetMpgDiscarded - implausible wheel differences   ********
+    // *************************************************************************
+    // uint32_t counter(CLAUDE.md invariant): read without the mutex
+    inline uint32_t GetMpgDiscarded(void) const {return ctrl.GetMpgDiscarded();}
+
   private:
     // Task timer period. The panel sends at least every 20 ms.
     static constexpr uint32_t TASK_TIMER_PERIOD_MS = 5u;
     // Bytes read from the UART in one go. At 115200 baud 5 ms bring 58 bytes;
     // the DMA buffer of StHalUart holds 128.
     static constexpr uint32_t READ_CHUNK = 32u;
+    // Settings are read again this often: a change in Settings applies
+    // without a reboot
+    static constexpr uint32_t CONFIG_PERIOD_MS = 1000u;
 
     // UART on the heap, nullptr if it couldn't be created
     IUart* uart = nullptr;
@@ -95,8 +110,17 @@ class PanelLink : public AppTask
     PanelMachine machine;
     // Time of the last PanelCtrl run
     uint32_t ctrl_ms = 0u;
+    // Time the settings were read last
+    uint32_t config_ms = 0u;
+    // PANEL_ENABLE as applied
+    bool enabled = true;
     // Published PanelCtrl message, read by other tasks under the mutex
     char message[PanelCtrl::MSG_LEN + 1u] = {0};
+
+    // *************************************************************************
+    // ***   Private: LoadConfig - settings into PanelCtrl and the link   *****
+    // *************************************************************************
+    void LoadConfig(void);
 
     // *************************************************************************
     // ***   Private: Constructor   ********************************************

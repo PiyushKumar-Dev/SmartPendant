@@ -2002,7 +2002,7 @@ void GrblComm::ParseHostCommand(const char* cmd)
   if(!strcmp(cmd, "VERSION]"))
   {
     char answer[32u];
-    snprintf(answer, NumberOf(answer), "VERSION=%d.%03d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_BUILD);
+    snprintf(answer, NumberOf(answer), "VERSION=%d.%03d.%d" VERSION_SUFFIX, VERSION_MAJOR, VERSION_MINOR, VERSION_BUILD);
     SendHostAnswer(answer);
   }
   // Reboot to the bootloader for a firmware update. Only while the controller

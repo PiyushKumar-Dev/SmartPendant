@@ -16,7 +16,8 @@
 //  Link state(PROTOCOL.md 6.2):
 //   - LOST -> UP after UP_FRAMES valid STATUS frames in a row(consecutive SEQ)
 //     without PANEL_FLAG_STARTUP;
-//   - UP -> LOST when no valid STATUS came for TIMEOUT_MS, or at once when a
+//   - UP -> LOST when no valid STATUS came for the timeout(TIMEOUT_MS by
+//     default, SetTimeout()), or at once when a
 //     frame has PANEL_FLAG_STARTUP(the panel restarted, its inputs aren't
 //     valid yet). Every LOST -> UP increments `generation`: a reader baselines
 //     press counters and the handwheel again when it changes, so presses and
@@ -50,8 +51,12 @@
 class PanelLinkCore
 {
   public:
-    // No valid STATUS for this long: link LOST(5 frame periods of 20 ms)
+    // No valid STATUS for this long: link LOST(5 frame periods of 20 ms).
+    // Default; SetTimeout() changes it within TIMEOUT_MIN_MS..TIMEOUT_MAX_MS.
     static constexpr uint32_t TIMEOUT_MS = 100u;
+    // At least two frame periods(20 ms) and the chunk timing; at most a second
+    static constexpr uint32_t TIMEOUT_MIN_MS = 50u;
+    static constexpr uint32_t TIMEOUT_MAX_MS = 1000u;
     // Valid STATUS frames in a row before the link is UP
     static constexpr uint32_t UP_FRAMES = 3u;
     // Frames with another protocol version since the last valid frame before
@@ -92,6 +97,16 @@ class PanelLinkCore
     void Check(uint32_t now_ms);
 
     // *************************************************************************
+    // ***   Public: SetTimeout - link timeout, clamped, kept by Init()   *****
+    // *************************************************************************
+    void SetTimeout(uint32_t ms);
+
+    // *************************************************************************
+    // ***   Public: GetTimeout   **********************************************
+    // *************************************************************************
+    inline uint32_t GetTimeout(void) const {return timeout_ms;}
+
+    // *************************************************************************
     // ***   Public: Get - current state   *************************************
     // *************************************************************************
     inline const Snapshot& Get(void) const {return snap;}
@@ -117,6 +132,8 @@ class PanelLinkCore
     uint8_t prev_seq = 0u;
     // Time of the last valid STATUS
     uint32_t last_rx_ms = 0u;
+    // No valid STATUS for this long: LOST
+    uint32_t timeout_ms = TIMEOUT_MS;
     // err_version when the last valid frame arrived
     uint32_t version_errors_at_frame = 0u;
 

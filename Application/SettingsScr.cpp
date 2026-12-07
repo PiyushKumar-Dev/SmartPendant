@@ -24,6 +24,7 @@
 // *****************************************************************************
 #include "SettingsScr.h"
 #include "FramedUart.h"
+#include "PanelLink.h"
 
 #include "Application.h"
 
@@ -316,6 +317,49 @@ Result SettingsScr::ProcessMenuCallback(SettingsScr* obj_ptr, void* ptr)
         ths.nvm.SetValue(NVM::SCREEN_INVERT, !ths.nvm.GetValue(NVM::SCREEN_INVERT));
         ths.display_drv.InvertDisplay(ths.nvm.GetValue(NVM::SCREEN_INVERT));
       }
+      // Operator panel(docs/MODES.md section 7): PanelLink reads them again
+      // within a second, no reboot
+      else if((nvm_idx == NVM::PANEL_ENABLE) || (nvm_idx == NVM::PANEL_AUTO_CONTROL))
+      {
+        ths.nvm.SetValue((NVM::Parameters)nvm_idx, !ths.nvm.GetValue((NVM::Parameters)nvm_idx));
+      }
+      else if((nvm_idx >= NVM::PANEL_TIMEOUT_MS) && (nvm_idx <= NVM::PANEL_DECLAMP_DELAY_MS))
+      {
+        // Units and limits of the numeric panel settings(PanelCtrl clamps
+        // what is stored, the box offers the same range). A port of -1 is
+        // disabled.
+        const char* units = nullptr;
+        int32_t min = 0;
+        int32_t max = 0;
+        if(nvm_idx == NVM::PANEL_TIMEOUT_MS)
+        {
+          units = "ms"; min = (int32_t)PanelLinkCore::TIMEOUT_MIN_MS; max = (int32_t)PanelLinkCore::TIMEOUT_MAX_MS;
+        }
+        else if((nvm_idx == NVM::PANEL_JOG_FEED) || (nvm_idx == NVM::PANEL_ZRN_FEED))
+        {
+          units = "mm/min"; min = 1; max = (int32_t)PanelCtrl::MAX_FEED;
+        }
+        else if(nvm_idx == NVM::PANEL_MPG_COUNTS_PER_DETENT)
+        {
+          min = 1; max = (int32_t)PanelCtrl::MAX_COUNTS_PER_DETENT;
+        }
+        else if((nvm_idx == NVM::PANEL_AUX_LUBE_PORT) || (nvm_idx == NVM::PANEL_AUX_DECLAMP_PORT))
+        {
+          units = "(-1=off)"; min = -1; max = PanelCtrl::MAX_AUX_PORT;
+        }
+        else
+        {
+          units = "ms"; min = 0; max = (int32_t)PanelCtrl::MAX_DECLAMP_DELAY_MS;
+        }
+        // Setup object to change numerical parameters, no fraction
+        ths.change_box.Setup(GetMenuString(nvm_idx), units, ths.nvm.GetValue((NVM::Parameters)nvm_idx), min, max, 0u, 1u);
+        // Set AppTask
+        ths.change_box.SetCallback(AppTask::GetCurrent());
+        // Save menu index as ID
+        ths.change_box.SetId(idx);
+        // Show change box
+        ths.change_box.Show(10000u);
+      }
       else
       {
         ; // Do nothing - MISRA rule
@@ -559,6 +603,15 @@ const char* SettingsScr::GetMenuString(uint32_t nvm_idx)
     {NVM::AUTO_MPG_ON_START,      "Auto MPG on startup"},
     {NVM::SAVE_SCRIPT_RESULT,     "Save script result"},
     {NVM::SCREEN_INVERT,          "Display Inversion"},
+    {NVM::PANEL_ENABLE,           "Operator panel"},
+    {NVM::PANEL_TIMEOUT_MS,       "Panel timeout"},
+    {NVM::PANEL_JOG_FEED,         "Panel jog feed"},
+    {NVM::PANEL_ZRN_FEED,         "Panel ZRN feed"},
+    {NVM::PANEL_MPG_COUNTS_PER_DETENT, "MPG counts/detent"},
+    {NVM::PANEL_AUTO_CONTROL,     "Panel takes control"},
+    {NVM::PANEL_AUX_LUBE_PORT,    "Lube aux port"},
+    {NVM::PANEL_AUX_DECLAMP_PORT, "Declamp aux port"},
+    {NVM::PANEL_DECLAMP_DELAY_MS, "Declamp spin-down"},
     // MPG
     {NVM::MPG_MATCH_SPEED_LIMITS, "Match machine speed limits"},
     {NVM::MPG_METRIC_FEED_1,      "Metric Feed 1"},
@@ -629,6 +682,15 @@ void SettingsScr::UpdateStrings(void)
     menu.CreateString(menu_items[cnt++], GetMenuString(NVM::AUTO_MPG_ON_START), nvm.GetValue(NVM::AUTO_MPG_ON_START) ? "enabled" : "disabled");
     menu.CreateString(menu_items[cnt++], GetMenuString(NVM::SAVE_SCRIPT_RESULT), nvm.GetValue(NVM::SAVE_SCRIPT_RESULT) ? "enabled" : "disabled");
     menu.CreateString(menu_items[cnt++], GetMenuString(NVM::SCREEN_INVERT), nvm.GetValue(NVM::SCREEN_INVERT) ? "inverted" : "normal");
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_ENABLE), nvm.GetValue(NVM::PANEL_ENABLE) ? "enabled" : "disabled");
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_TIMEOUT_MS), psnprintf(tmp_str, NumberOf(tmp_str), "%ld ms", nvm.GetValue(NVM::PANEL_TIMEOUT_MS)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_JOG_FEED), psnprintf(tmp_str, NumberOf(tmp_str), "%ld mm/min", nvm.GetValue(NVM::PANEL_JOG_FEED)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_ZRN_FEED), psnprintf(tmp_str, NumberOf(tmp_str), "%ld mm/min", nvm.GetValue(NVM::PANEL_ZRN_FEED)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_MPG_COUNTS_PER_DETENT), psnprintf(tmp_str, NumberOf(tmp_str), "%ld", nvm.GetValue(NVM::PANEL_MPG_COUNTS_PER_DETENT)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_AUTO_CONTROL), nvm.GetValue(NVM::PANEL_AUTO_CONTROL) ? "enabled" : "disabled");
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_AUX_LUBE_PORT), (nvm.GetValue(NVM::PANEL_AUX_LUBE_PORT) < 0) ? "disabled" : psnprintf(tmp_str, NumberOf(tmp_str), "%ld", nvm.GetValue(NVM::PANEL_AUX_LUBE_PORT)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_AUX_DECLAMP_PORT), (nvm.GetValue(NVM::PANEL_AUX_DECLAMP_PORT) < 0) ? "disabled" : psnprintf(tmp_str, NumberOf(tmp_str), "%ld", nvm.GetValue(NVM::PANEL_AUX_DECLAMP_PORT)));
+    menu.CreateString(menu_items[cnt++], GetMenuString(NVM::PANEL_DECLAMP_DELAY_MS), psnprintf(tmp_str, NumberOf(tmp_str), "%ld ms", nvm.GetValue(NVM::PANEL_DECLAMP_DELAY_MS)));
   }
   // MPG tab
   else if(tabs.GetSelectedTab() == MPG_TAB)
@@ -668,6 +730,40 @@ void SettingsScr::UpdateStrings(void)
     // Transport in use, not the one in settings - the counters below belong
     // to it, and it changes on reboot only
     menu.CreateString(menu_items[cnt++], "Transport", transport_str[transport_in_use]);
+
+    // Operator panel: link state, the inputs as the pendant reads them
+    // (TEST_PLAN.md section 2 Step B) and the receive counters
+    {
+      PanelLink& panel_link = PanelLink::GetInstance();
+      PanelLinkCore::Snapshot panel;
+      panel_link.GetSnapshot(panel);
+      menu.CreateString(menu_items[cnt++], "Panel link", panel_link.IsEnabled() ? PanelLink::GetStatusText(panel) : "disabled");
+      // Buttons B0..B11 left to right, 1 = active
+      for(uint32_t i = 0u; (i < PANEL_BTN_COUNT) && (i < NumberOf(tmp_str) - 1u); i++)
+      {
+        tmp_str[i] = ((panel.latest.buttons & (1u << i)) != 0u) ? '1' : '0';
+        tmp_str[i + 1u] = '\0';
+      }
+      menu.CreateString(menu_items[cnt++], "Panel buttons", tmp_str);
+      // Selector positions: Axis, Mode, Feed, Rapid/step, Spindle; ? invalid
+      static const char sel_letter[PANEL_SEL_COUNT] = {'A', 'M', 'F', 'R', 'S'};
+      uint32_t len = 0u;
+      tmp_str[0] = '\0';
+      for(uint32_t i = 0u; i < PANEL_SEL_COUNT; i++)
+      {
+        uint8_t pos = panel_sel_check(i, panel.latest.sel[i]);
+        int n = (pos == PANEL_SEL_INVALID) ? snprintf(&tmp_str[len], NumberOf(tmp_str) - len, "%s%c?", (i != 0u) ? " " : "", sel_letter[i])
+                                           : snprintf(&tmp_str[len], NumberOf(tmp_str) - len, "%s%c%u", (i != 0u) ? " " : "", sel_letter[i], (unsigned)pos);
+        if((n < 0) || ((uint32_t)n >= NumberOf(tmp_str) - len)) break;
+        len += (uint32_t)n;
+      }
+      menu.CreateString(menu_items[cnt++], "Panel inputs", tmp_str);
+      menu.CreateString(menu_items[cnt++], "Panel frames",      psnprintf(tmp_str, NumberOf(tmp_str), "%lu", panel.rx.frames_ok));
+      menu.CreateString(menu_items[cnt++], "Panel CRC errors",  psnprintf(tmp_str, NumberOf(tmp_str), "%lu", panel.rx.err_crc));
+      menu.CreateString(menu_items[cnt++], "Panel frames lost", psnprintf(tmp_str, NumberOf(tmp_str), "%lu", panel.rx.seq_lost));
+      menu.CreateString(menu_items[cnt++], "Panel link losses", psnprintf(tmp_str, NumberOf(tmp_str), "%lu", panel.link_losses));
+      menu.CreateString(menu_items[cnt++], "MPG discarded",     psnprintf(tmp_str, NumberOf(tmp_str), "%lu", panel_link.GetMpgDiscarded()));
+    }
 
     if(framed_transport_in_use)
     {

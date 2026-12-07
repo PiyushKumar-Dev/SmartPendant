@@ -195,9 +195,33 @@ Result Application::TimerExpired(uint32_t missed_cnt)
   // Operator panel link: green only while UP with real inputs
   PanelLinkCore::Snapshot panel;
   PanelLink::GetInstance().GetSnapshot(panel);
-  const char* panel_text = PanelLink::GetStatusText(panel);
-  panel_str.SetColor((panel.up && (panel.latest.flags & (PANEL_FLAG_INPUT_FAULT | PANEL_FLAG_SIM)) == 0u) ? COLOR_GREEN : COLOR_YELLOW);
-  panel_str.SetString(panel_text);
+  // While UP with real inputs the mode, axis and step take the place of
+  // "PANEL OK"(AGENT_PROMPT 6.13); green says the link is UP
+  bool panel_ok = panel.up && ((panel.latest.flags & (PANEL_FLAG_INPUT_FAULT | PANEL_FLAG_SIM)) == 0u);
+  panel_str.SetColor(panel_ok ? COLOR_GREEN : COLOR_YELLOW);
+  if(!PanelLink::GetInstance().IsEnabled())
+  {
+    panel_str.SetColor(COLOR_YELLOW);
+    panel_str.SetString("PANEL OFF");
+  }
+  else if(panel_ok)
+  {
+    // Formatted under the String's lock: the display task draws from it
+    char mode_now[NumberOf(panel_mode)];
+    (void)PanelCtrl::ModeText(panel.confirmed, mode_now, NumberOf(mode_now));
+    if(strcmp(mode_now, panel_mode) != 0)
+    {
+      panel_str.SetString(panel_mode, NumberOf(panel_mode), "%s", mode_now);
+    }
+    else
+    {
+      panel_str.SetString(panel_mode);
+    }
+  }
+  else
+  {
+    panel_str.SetString(PanelLink::GetStatusText(panel));
+  }
 
   // Update numbers with current position and position difference
   for(uint32_t i = 0u; i < NumberOf(dw_real); i++)
