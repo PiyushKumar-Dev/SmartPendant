@@ -44,6 +44,7 @@
 #include "ProbeScr.h"
 #include "GCodeGeneratorScr.h"
 #include "SettingsScr.h"
+#include "PanelCtrl.h"
 
 // *****************************************************************************
 // ***   Local const variables   ***********************************************
@@ -114,6 +115,13 @@ class Application : public AppTask
     // ***   Public: GetLeftButton function   **********************************
     // *************************************************************************
     UiButton& GetLeftButton() {return left_btn;}
+
+    // *************************************************************************
+    // ***   Public: PanelCycleStart - operator panel Cycle Start   ***********
+    // *************************************************************************
+    // Any task. Runs in the Application task: Program Sender's own start on
+    // its screen in IDLE, otherwise the real-time cycle start. Never a Hold.
+    inline void PanelCycleStart() {(void)Callback(nullptr, nullptr, &panel_cycle_start);}
 
     // *************************************************************************
     // ***   Public: GetMiddleButton function   ********************************
@@ -232,6 +240,11 @@ class Application : public AppTask
     String pins_str;
     // Operator panel link state(PanelLink::GetStatusText())
     String panel_str;
+    // Operator panel message shown in place of status_str(the String keeps
+    // the pointer, so the text lives here)
+    char panel_msg[PanelCtrl::MSG_LEN + 1u] = {0};
+    // Callback marker of PanelCycleStart(), only its address is used
+    uint8_t panel_cycle_start = 0u;
 
     // Data windows to show real position
     DataWindow dw_real[GrblComm::AXIS_CNT];

@@ -146,7 +146,9 @@ The block comment at the top of `FramedUart.h` is the design summary — read it
 - `PanelProtocol.h` is shared **byte for byte** with `PanelMCU/App/PanelProtocol.h` - edit both, run `../tools/check_shared.sh`.
 - `PanelLinkCore` (no RTOS, host-tested by `Tests/host/panel_link.cpp`) has the link state and two views: `latest` for stopping actions, `confirmed`(two consecutive frames agree) for starting actions. `PanelLink` is the 5 ms task around it: heap `StHalUart(huart6)`, snapshot under a mutex(`GetSnapshot()`). Receive only.
 - The status box shows the link state(`panel_str`, top line).
-- The freed USB RAM went to `configTOTAL_HEAP_SIZE`(67448).
+- `PanelCtrl`(M5, behaviour in `../docs/MODES.md`) runs in the `PanelLink` task every 10 ms and talks to the machine only through `IPanelMachine`; `PanelMachine` is the GrblComm adapter(its `static_assert`s keep `IPanelMachine::State` in `GrblComm::state_t` order). Host-tested without GrblComm by `Tests/host/panel_ctrl.cpp`, a simulated grblHAL. Stopping actions use `latest`, starting actions `confirmed`; a starting action needs the press counter to advance, not a held level. Its message replaces `status_str` in the status box(`Application::TimerExpired()`). Cycle Start goes through `Application::PanelCycleStart()`, so on the Program Sender screen it runs the loaded program.
+- GrblComm parses for the panel: `Pn:` into `pin_mask`(the whole field, not the cut `grbl_pins`), `[SIGNALS:]` from `$I`, report counters `status_cnt`/`override_cnt`; it polls `?` also without control while `SetPanelPolling(true)`.
+- The freed USB RAM went to `configTOTAL_HEAP_SIZE`(67192 after M5).
 
 ### USB link layer (`Application/UsbCdcUart.*`) - not used on `feature/mcp-panel`
 `UsbCdcUart` is an `IUart` over the CDC port, chosen by `NVM::TRANSPORT` = `TRANSPORT_USB`(reboot only). The block comment at the top of `UsbCdcUart.h` is the design summary. Points worth not re-deriving:

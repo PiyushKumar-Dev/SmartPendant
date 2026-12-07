@@ -15,6 +15,7 @@
 #include "PanelLink.h"
 
 #include <new>
+#include <cstdio>
 
 // *****************************************************************************
 // ***   Public: Get Instance   ************************************************
@@ -34,6 +35,7 @@ Result PanelLink::InitTask(UART_HandleTypeDef& huart)
 {
   core.Init();
   snapshot = core.Get();
+  ctrl.Init();
   // Heap: static RAM is full. Without it the link stays LOST.
   StHalUart* hal_uart = new(std::nothrow) StHalUart(huart);
   if(hal_uart != nullptr)
@@ -81,13 +83,42 @@ Result PanelLink::TimerExpired(uint32_t missed_cnt)
   }
   core.Check(now_ms);
 
+  // What the panel inputs do. Unsigned difference: works across the wrap.
+  bool run_ctrl = ((uint32_t)(now_ms - ctrl_ms) >= PanelCtrl::PERIOD_MS);
+  if(run_ctrl)
+  {
+    ctrl_ms = now_ms;
+    ctrl.Run(core.Get(), machine, now_ms);
+  }
+
   // Publish
   if(mutex.Lock() == Result::RESULT_OK)
   {
     snapshot = core.Get();
+    if(run_ctrl)
+    {
+      const char* msg = ctrl.GetMessage();
+      (void)snprintf(message, sizeof(message), "%s", (msg != nullptr) ? msg : "");
+    }
     (void)mutex.Release();
   }
   return Result::RESULT_OK;
+}
+
+// *****************************************************************************
+// ***   Public: GetMessage   **************************************************
+// *****************************************************************************
+void PanelLink::GetMessage(char* out, uint32_t size)
+{
+  if(size != 0u)
+  {
+    out[0] = '\0';
+    if(mutex.Lock() == Result::RESULT_OK)
+    {
+      (void)snprintf(out, size, "%s", message);
+      (void)mutex.Release();
+    }
+  }
 }
 
 // *****************************************************************************

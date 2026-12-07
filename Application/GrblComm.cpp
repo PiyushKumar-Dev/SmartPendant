@@ -150,8 +150,9 @@ Result GrblComm::TimerExpired(uint32_t missed_cnt)
     request_settings = false;
   }
 
-  // Request status if previous one received and more than 100 ms passed since last request
-  if(IsInControl() && status_received && (RtosTick::GetTimeMs() - status_tx_timestamp > 100u) && (uart->IsTxComplete()))
+  // Request status if previous one received and more than 100 ms passed since
+  // last request. Also without control while the operator panel link is UP.
+  if((IsInControl() || panel_polling) && status_received && (RtosTick::GetTimeMs() - status_tx_timestamp > 100u) && (uart->IsTxComplete()))
   {
     // Save status request timestamp
     status_tx_timestamp = RtosTick::GetTimeMs();
@@ -1902,6 +1903,38 @@ void GrblComm::ParseOverrides(char* data)
 }
 
 // *****************************************************************************
+// ***   Private: ControlLetterMask function   *********************************
+// *****************************************************************************
+uint16_t GrblComm::ControlLetterMask(char letter)
+{
+  // grblHAL control_signals_tostring() order: reset, feed hold, cycle start,
+  // door, block delete, optional stop, E-stop, probe disconnected, motor
+  // fault, motor warning, single block, probe triggered
+  static const char letters[] = "RHSDLTEOFMQP";
+  uint16_t mask = 0u;
+  for(uint32_t i = 0u; i < NumberOf(letters) - 1u; i++)
+  {
+    if(letters[i] == letter) mask = (uint16_t)(1u << i);
+  }
+  return mask;
+}
+
+// *****************************************************************************
+// ***   Private: ControlLettersMask function   ********************************
+// *****************************************************************************
+uint16_t GrblComm::ControlLettersMask(const char* str)
+{
+  uint16_t mask = 0u;
+  // Axis letters of limit pins come first in Pn: and aren't control letters
+  while((*str != '\0') && (*str != ']') && (*str != '>') && (*str != '|'))
+  {
+    mask |= ControlLetterMask(*str);
+    str++;
+  }
+  return mask;
+}
+
+// *****************************************************************************
 // ***   Private: ParseFeedSpeed function   ************************************
 // *****************************************************************************
 void GrblComm::ParseFeedSpeed(char* data)
@@ -2133,6 +2166,8 @@ void GrblComm::ParseData(void)
         grbl_pins[NumberOf(grbl_pins) - 1u] = '\0';
         // Set probe flag
         grbl_probe_triggered = probe_triggered;
+        // Control letters from the whole field
+        pin_mask = ControlLettersMask(line + 3);
       }
       else if(!strncmp(line, "D:", 2))
       {
@@ -2169,7 +2204,11 @@ void GrblComm::ParseData(void)
           }
         }
       }
-      else if(!strncmp(line, "Ov:", 3)) ParseOverrides(line + 3);
+      else if(!strncmp(line, "Ov:", 3))
+      {
+        ParseOverrides(line + 3);
+        override_cnt++;
+      }
       // Current tool: reported when it changes and in full status report
       else if(!strncmp(line, "T:", 2))
       {
@@ -2194,6 +2233,10 @@ void GrblComm::ParseData(void)
     }
 
     if(!pins && (grbl_changed.pins = (grbl_pins[0] != '\0'))) grbl_pins[0] = '\0';
+    // No Pn: field - no pin active
+    if(!pins) pin_mask = 0u;
+    // Counted after everything this report brought is stored
+    status_cnt++;
 
     // Clear probe flag if no pins reported
     if(!pins) grbl_probe_triggered = false;
@@ -2236,6 +2279,12 @@ void GrblComm::ParseData(void)
       if(strstr(line, "ATC=1") != nullptr)      atc_state = ATC_ONLINE;
       else if(strstr(line, "ATC=0") != nullptr) atc_state = ATC_OFFLINE;
       else                                      atc_state = ATC_NONE;
+    }
+    // Control inputs the controller has, from "$I"(grblHAL report.c)
+    else if(!strncmp(&line[1], "SIGNALS:", 8))
+    {
+      signals_mask = ControlLettersMask(line + 1 + 8);
+      signals_known = true;
     }
     else if(!strncmp(&line[1], "AXS:", 4))
     {

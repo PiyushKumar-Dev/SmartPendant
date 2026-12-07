@@ -44,7 +44,7 @@
 #define APPLICATION_TASK_STACK_SIZE 1536u
 // *** Operator panel link task priority & stack size(words)   *****************
 #define PANEL_LINK_TASK_PRIORITY (RTOS_IDLE_TASK_PRIORITY + 3u)
-#define PANEL_LINK_TASK_STACK_SIZE 256u
+#define PANEL_LINK_TASK_STACK_SIZE 384u
 
 // *****************************************************************************
 // ***   Display Configuration   ***********************************************

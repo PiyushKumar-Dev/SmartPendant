@@ -25,6 +25,8 @@
 #include "Application.h"
 #include "PanelLink.h"
 
+#include <cstring>
+
 // Restart to bootloader with message(AppMain.cpp)
 extern void RebootToBootloader();
 
@@ -174,7 +176,21 @@ Result Application::TimerExpired(uint32_t missed_cnt)
 {
   // Update state & status
   state_str.SetString(grbl_comm.GetCurrentStateName());
-  status_str.SetString(grbl_comm.GetCurrentStatusName());
+  // A message of the operator panel takes the place of the status
+  char panel_msg_now[NumberOf(panel_msg)];
+  PanelLink::GetInstance().GetMessage(panel_msg_now, NumberOf(panel_msg_now));
+  if(panel_msg_now[0] == '\0')
+  {
+    status_str.SetString(grbl_comm.GetCurrentStatusName());
+  }
+  else if(strcmp(panel_msg_now, panel_msg) != 0)
+  {
+    status_str.SetString(panel_msg, NumberOf(panel_msg), "%s", panel_msg_now);
+  }
+  else
+  {
+    status_str.SetString(panel_msg);
+  }
   pins_str.SetString(grbl_comm.GetPinsStr(), grbl_comm.IsPinsStrChanged());
   // Operator panel link: green only while UP with real inputs
   PanelLinkCore::Snapshot panel;
@@ -311,6 +327,21 @@ Result Application::ProcessCallback(const void* ptr)
   else if(ptr == &header) // Change screen when another page selected
   {
     ChangeScreen(header.GetSelectedPage());
+  }
+  // Operator panel Cycle Start(docs/MODES.md 5.1): Program Sender's own start
+  // on its screen in IDLE, otherwise the real-time cycle start. Not through
+  // the left button fallback below, which holds in RUN.
+  else if(ptr == &panel_cycle_start)
+  {
+    Result handled = Result::ERR_UNHANDLED_REQUEST;
+    if((scr[scr_idx] == &ProgramSender::GetInstance()) && (grbl_comm.GetState() == GrblComm::IDLE))
+    {
+      handled = scr[scr_idx]->ProcessCallback(&left_btn);
+    }
+    if(handled == Result::ERR_UNHANDLED_REQUEST)
+    {
+      grbl_comm.Run();
+    }
   }
   else // Process screen callback if it is something else
   {

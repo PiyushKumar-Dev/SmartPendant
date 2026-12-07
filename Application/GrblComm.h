@@ -412,6 +412,41 @@ class GrblComm : public AppTask
     inline state_t GetState() {return grbl_state;}
 
     // *************************************************************************
+    // ***   Public: IsPinActive - control letter in the last Pn: field   *****
+    // *************************************************************************
+    // Control letters only(CONTROL_LETTERS): R H S D L T E O F M Q P. Read
+    // from the whole field, not from grbl_pins, which is cut for the screen.
+    inline bool IsPinActive(char letter) {return (pin_mask & ControlLetterMask(letter)) != 0u;}
+
+    // *************************************************************************
+    // ***   Public: AreSignalsKnown - [SIGNALS:] of $I received   *************
+    // *************************************************************************
+    inline bool AreSignalsKnown() {return signals_known;}
+
+    // *************************************************************************
+    // ***   Public: HasSignal - the controller has this control input   ******
+    // *************************************************************************
+    // grblHAL ignores the real-time toggle of a switch it has an input for
+    inline bool HasSignal(char letter) {return (signals_mask & ControlLetterMask(letter)) != 0u;}
+
+    // *************************************************************************
+    // ***   Public: GetStatusCount - status reports received, wrapping   *****
+    // *************************************************************************
+    inline uint32_t GetStatusCount() {return status_cnt;}
+
+    // *************************************************************************
+    // ***   Public: GetOverrideCount - reports with an Ov: field, wrapping   *
+    // *************************************************************************
+    inline uint32_t GetOverrideCount() {return override_cnt;}
+
+    // *************************************************************************
+    // ***   Public: SetPanelPolling - poll status also without control   *****
+    // *************************************************************************
+    // Set by the operator panel while its link is UP: its closed loops
+    // (overrides, toggles, coolant) need fresh status without control too.
+    inline void SetPanelPolling(bool on) {panel_polling = on;}
+
+    // *************************************************************************
     // ***   Public: GetPinsStr function   *************************************
     // *************************************************************************
     inline const char* const GetPinsStr() {return grbl_pins;}
@@ -741,6 +776,11 @@ class GrblComm : public AppTask
     // ***   Public: GetSpeedOverride function   *******************************
     // *************************************************************************
     inline int32_t GetSpeedOverride() {return spindle_rpm_override;}
+
+    // *************************************************************************
+    // ***   Public: GetRapidOverride function   *******************************
+    // *************************************************************************
+    inline int32_t GetRapidOverride() {return grbl_rapid_override;}
 
     // *************************************************************************
     // ***   Public: GetCoolantFlood function   ********************************
@@ -1201,6 +1241,16 @@ class GrblComm : public AppTask
     uint8_t   grbl_alarm;
     status_t  grbl_status;
     char      grbl_pins[10];
+    // Control letters of the last Pn: field and of [SIGNALS:](ControlLetterMask())
+    uint16_t  pin_mask = 0u;
+    uint16_t  signals_mask = 0u;
+    bool      signals_known = false;
+    // Status poll also without control(operator panel link UP)
+    bool      panel_polling = false;
+    // Status reports and reports with Ov: received. Counters: uint32_t, read
+    // by another task without a lock(see CLAUDE.md).
+    uint32_t  status_cnt = 0u;
+    uint32_t  override_cnt = 0u;
 
     // Current tool
     uint32_t  grbl_tool = 0u;
@@ -1371,6 +1421,17 @@ class GrblComm : public AppTask
     // ***   Private: ParseOverrides function   ********************************
     // *************************************************************************
     void ParseOverrides(char* data);
+
+    // *************************************************************************
+    // ***   Private: ControlLetterMask - bit of a grblHAL control letter   ***
+    // *************************************************************************
+    // grblHAL control_signals_tostring() order; 0 for any other character
+    static uint16_t ControlLetterMask(char letter);
+
+    // *************************************************************************
+    // ***   Private: ControlLettersMask - bits of all letters up to ] or > ***
+    // *************************************************************************
+    static uint16_t ControlLettersMask(const char* str);
 
     // *************************************************************************
     // ***   Private: ParseFeedSpeed function   ********************************

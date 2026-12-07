@@ -232,6 +232,59 @@ void status_fields_tests() {
   std::cout << "Status field tests passed\n";
 }
 
+// Operator panel additions(M5): control letters of Pn: and [SIGNALS:] as masks
+// read from the whole field, report counters, status polling without control
+void panel_fields_tests() {
+  GrblComm comm;
+  FakeUart raw;
+  setup(comm, raw);
+  comm.number_of_axis = 3;
+  auto parse = [&](const std::string& report) { raw.line(report + "\n"); comm.PollSerial(); };
+  uint32_t status0 = comm.GetStatusCount(), ov0 = comm.GetOverrideCount();
+  parse("<Idle|MPos:0.000,0.000,0.000|Pn:XYZLTE>");
+  assert(comm.IsPinActive('L') && comm.IsPinActive('T') && comm.IsPinActive('E'));
+  assert(!comm.IsPinActive('Q') && !comm.IsPinActive('X') && !comm.IsPinActive('Z'));
+  assert(comm.GetStatusCount() == status0 + 1u && comm.GetOverrideCount() == ov0);
+  // Longer than grbl_pins(cut for the screen): the mask still has every letter
+  parse("<Idle|MPos:0.000,0.000,0.000|Pn:XYZABCRHSDLTEOFMQP|Ov:120,50,90>");
+  assert(comm.IsPinActive('P') && comm.IsPinActive('Q') && comm.IsPinActive('E') && comm.IsPinActive('R'));
+  assert(std::string(comm.GetPinsStr()).size() < sizeof(comm.grbl_pins));
+  assert(comm.GetOverrideCount() == ov0 + 1u);
+  assert(comm.GetFeedOverride() == 120 && comm.GetRapidOverride() == 50 && comm.GetSpeedOverride() == 90);
+  // No Pn: field: nothing active
+  parse("<Idle|MPos:0.000,0.000,0.000>");
+  assert(!comm.IsPinActive('E') && !comm.IsPinActive('L') && !comm.IsPinActive('P'));
+  assert(comm.GetStatusCount() == status0 + 3u);
+  // Not a control letter
+  assert(!comm.IsPinActive('Z') && !comm.IsPinActive('\0'));
+  // [SIGNALS:] from $I
+  assert(!comm.AreSignalsKnown() && !comm.HasSignal('T'));
+  parse("[SIGNALS:TQ]");
+  assert(comm.AreSignalsKnown() && comm.HasSignal('T') && comm.HasSignal('Q') && !comm.HasSignal('L'));
+  parse("[SIGNALS:]");
+  assert(comm.AreSignalsKnown() && !comm.HasSignal('T'));
+  parse("[SIGNALS:RHSE"); // malformed: no closing bracket, still bounded
+  assert(comm.HasSignal('E') && comm.HasSignal('R'));
+  // Status is polled without control only while the panel asks for it
+  comm.grbl_mpgMode = false;
+  assert(!comm.IsInControl());
+  auto polls = [&]() { size_t n = 0; for(auto& w : raw.outgoing) n += (w.size() == 1u && w[0] == '?'); return n; };
+  RtosTick::now = 10000;
+  comm.status_received = true;
+  comm.status_tx_timestamp = 0;
+  comm.TimerExpired(0);
+  assert(polls() == 0u);
+  comm.SetPanelPolling(true);
+  comm.TimerExpired(0);
+  assert(polls() == 1u);
+  comm.SetPanelPolling(false);
+  comm.status_received = true;
+  RtosTick::now = 20000;
+  comm.TimerExpired(0);
+  assert(polls() == 1u);
+  std::cout << "Panel status field tests passed\n";
+}
+
 // Commands from a host program on a PC: "[SMARTPENDANT:...]", USB only
 void host_command_tests() {
   GrblComm comm;
@@ -1052,4 +1105,4 @@ void decimal_tests() {
   std::cout << "Decimal32 parsing and fixed point tests passed\n";
 }
 
-int main() { comm_tests(); status_after_cmd_tests(); probe_tests(); status_fields_tests(); host_command_tests(); tool_table_tests(); decimal_tests(); sender_tests(); line_number_tests(); tool_change_tests(); interpreter_tests(); }
+int main() { comm_tests(); status_after_cmd_tests(); probe_tests(); status_fields_tests(); panel_fields_tests(); host_command_tests(); tool_table_tests(); decimal_tests(); sender_tests(); line_number_tests(); tool_change_tests(); interpreter_tests(); }

@@ -101,6 +101,15 @@ subprocess.run([compiler, "-std=c++17"] + panel_flags + ["-I", str(panel_stage),
                                                          str(TESTS / "panel_link.cpp"), "-o", str(link_binary)], check=True)
 subprocess.run([str(link_binary), os.environ.get("PANEL_SEED", "1")], check=True, timeout=120, env=env)
 
+# Operator panel behaviour(docs/MODES.md, M5): the real PanelCtrl.cpp against a
+# simulated grblHAL controller(no GrblComm), C++17, same strict flags.
+for path in ["Application/PanelCtrl.cpp", "Application/PanelCtrl.h", "Application/IPanelMachine.h"]:
+    shutil.copy(ROOT / path, panel_stage)
+ctrl_binary = panel_stage / "panel_ctrl"
+subprocess.run([compiler, "-std=c++17"] + panel_flags + ["-I", str(panel_stage), str(panel_stage / "PanelCtrl.cpp"),
+                                                         str(TESTS / "panel_ctrl.cpp"), "-o", str(ctrl_binary)], check=True)
+subprocess.run([str(ctrl_binary), os.environ.get("PANEL_SEED", "1")], check=True, timeout=300, env=env)
+
 # Compare stock script output with the version before this fix batch. Override
 # BASELINE_REF when rerunning after committing the fixes.
 baseline_ref = os.environ.get("BASELINE_REF", "HEAD")

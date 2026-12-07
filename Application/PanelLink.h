@@ -11,8 +11,11 @@
 //
 //  Receives the PanelMCU frames on USART6(PA11 TX, PA12 RX - the pins USB had)
 //  and publishes a Snapshot(PanelLinkCore.h) other tasks copy with
-//  GetSnapshot(). Receive only: nothing is sent to the panel, and this task
-//  never talks to the grblHAL controller.
+//  GetSnapshot(). Receive only: nothing is sent to the panel.
+//
+//  Every PanelCtrl::PERIOD_MS it runs PanelCtrl, which acts on the controller
+//  through GrblComm(PanelMachine), and publishes its message(GetMessage()).
+//  Here and not in the Application task, which can block for a long time.
 //
 //  The UART object is on the heap(new(std::nothrow)): static RAM is full. If
 //  it can't be created the link stays LOST and the status box says so.
@@ -28,6 +31,8 @@
 #include "DevCore.h"
 #include "DevCfg.h"
 #include "PanelLinkCore.h"
+#include "PanelCtrl.h"
+#include "PanelMachine.h"
 
 // *****************************************************************************
 // ***   PanelLink Class   *****************************************************
@@ -61,6 +66,11 @@ class PanelLink : public AppTask
     void GetSnapshot(PanelLinkCore::Snapshot& out);
 
     // *************************************************************************
+    // ***   Public: GetMessage - PanelCtrl message, empty if none   **********
+    // *************************************************************************
+    void GetMessage(char* out, uint32_t size);
+
+    // *************************************************************************
     // ***   Public: GetStatusText - short state for the status box   *********
     // *************************************************************************
     static inline const char* GetStatusText(const PanelLinkCore::Snapshot& s) {return PanelLinkCore::StatusText(s);}
@@ -78,8 +88,15 @@ class PanelLink : public AppTask
     PanelLinkCore core;
     // Published copy, read by other tasks under the mutex
     PanelLinkCore::Snapshot snapshot = {};
-    // Protects snapshot
+    // Protects snapshot and message
     RtosMutex mutex;
+    // What the panel inputs do, and its way to the controller
+    PanelCtrl ctrl;
+    PanelMachine machine;
+    // Time of the last PanelCtrl run
+    uint32_t ctrl_ms = 0u;
+    // Published PanelCtrl message, read by other tasks under the mutex
+    char message[PanelCtrl::MSG_LEN + 1u] = {0};
 
     // *************************************************************************
     // ***   Private: Constructor   ********************************************
