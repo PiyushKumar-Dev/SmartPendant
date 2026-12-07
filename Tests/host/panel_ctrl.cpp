@@ -1,12 +1,17 @@
-// Host test of Application/PanelCtrl.cpp(M5: the non-motion part of
-// docs/MODES.md) against a simulated grblHAL controller. The controller takes
+// Host test of Application/PanelCtrl.cpp(docs/MODES.md: M5 non-motion part,
+// M6 Jog, MPG, ZRN, Home and aux outputs) against a simulated grblHAL
+// controller. The controller takes
 // the real-time bytes the way grblHAL does(protocol.c): toggles flip flags
 // shown in Pn:, overrides step and clamp, coolant toggles only in IDLE, RUN
 // and HOLD, and a byte for a switch the controller has itself is not taken.
 // A status report every 100 ms, Ov: on a change and every 10th report.
+// Motion: a planner that moves at the commanded feed, jog cancel, line
+// answers one at a time, homing, aux outputs on their ports(see Machine).
 // Checks the gates, frame trust, presses, every closed loop including the
-// give-up paths, the messages, and a random run against invariants.
+// give-up paths, motion and its cancel paths, the messages, and a random run
+// against invariants.
 // Argument: random seed(default 1).
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,8 +41,15 @@ static void Section(const char* name)
 // *****************************************************************************
 // ***   Simulated controller   ************************************************
 // *****************************************************************************
+// Lines are answered at the next controller tick, in order, the way GrblComm
+// reports them: a closed command path(error) drops them, $J goes into a
+// planner that moves at the commanded feed, M64/M65 need IDLE(F17) and an
+// existing port, $H homes for HOME_MS and is answered when done. 0x85 empties
+// the planner. Rules PanelCtrl must keep are checked when a line is sent:
+// breaking one counts a violation.
 struct Machine : public IPanelMachine
 {
+  static constexpr double HOME_MS = 500.0;
   // Controller side
   State state = ST_IDLE;
   bool in_control = true;
@@ -49,7 +61,38 @@ struct Machine : public IPanelMachine
   bool flood = false;
   int32_t feed = 100, rapid_ov = 100, spindle = 100;
   bool deaf = false;                 // ignores every real-time byte
-  bool accept_lines = true;
+  bool accept_lines = true;          // GrblComm's queue takes lines
+  bool hold_answers = false;         // lines stay unanswered
+  bool refuse_jog = false;           // $J answered with an error
+  // Axes, homing, spindle, aux
+  uint32_t axes = 3u;
+  std::string letters = "XYZABC";
+  uint32_t max_feed_x100 = 500000u;  // 5000 mm/min
+  bool homing_enabled = true, single_axis = true;
+  bool homed[6] = {false, false, false, false, false, false};
+  bool rep_homed_known = false, rep_homed[6] = {false, false, false, false, false, false};
+  bool full_report = false;
+  bool spindle_on = false;
+  uint32_t rpm = 0u;
+  int32_t aux_count = 4;
+  bool aux_out[8] = {false, false, false, false, false, false, false, false};
+  // Motion: planner moves(ms left at their feed), positions in axis units.
+  // JOG ends when the panel's moves are done or cancelled; a JOG state set by
+  // a test stays.
+  struct Move { uint8_t axis; double per_ms; double ms_left; bool zrn; };
+  std::vector<Move> planner;
+  double pos[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  // Most moves and most time of incremental jogs queued at once
+  size_t max_planner = 0u;
+  double max_queued_ms = 0.0;
+  bool jogging = false;
+  bool homing = false;
+  double home_ms_left = 0.0;
+  uint8_t home_axis = 0u;
+  // Lines: sent and not answered yet, last result
+  std::vector<std::string> outstanding;
+  bool have_line = false;
+  LineResult last = LINE_FAILED;
   // Reports
   uint32_t status_cnt = 0u, ov_cnt = 0u;
   bool ov_changed = false;
@@ -60,6 +103,7 @@ struct Machine : public IPanelMachine
   std::vector<std::string> lines;
   uint32_t resets = 0u, cycle_starts = 0u;
   bool polling = false;
+  std::vector<std::string> violations;
   // Bytes are executed at the next controller tick, like grblHAL does
   std::vector<uint8_t> pending;
 
@@ -86,20 +130,124 @@ struct Machine : public IPanelMachine
   bool IsCoolantFlood() override { return rep_flood; }
   uint32_t GetStatusCount() override { return status_cnt; }
   uint32_t GetOverrideCount() override { return ov_cnt; }
+  uint32_t GetAxisCount() override { return axes; }
+  char GetAxisLetter(uint8_t axis) override { return (axis < axes) ? letters[axis] : '*'; }
+  int32_t GetAxisScaler(uint8_t) override { return 1000; }
+  uint32_t GetAxisMaxFeedX100(uint8_t) override { return max_feed_x100; }
+  uint32_t FeedToUnitsX100(uint8_t, uint32_t mm) override { return mm * 100u; }
+  bool IsHomingEnabled() override { return homing_enabled; }
+  bool IsSingleAxisHoming() override { return single_axis; }
+  Homed GetHomed(uint8_t axis) override
+  {
+    if(!rep_homed_known) return HOMED_UNKNOWN;
+    return (axis < 6u && rep_homed[axis]) ? HOMED_YES : HOMED_NO;
+  }
+  bool IsSpindleRunning() override { return spindle_on; }
+  uint32_t GetSpindleRpm() override { return rpm; }
+  int32_t GetAuxOutputCount() override { return aux_count; }
   void SetPolling(bool on) override { polling = on; }
   void Realtime(uint8_t cmd) override { rt.push_back(cmd); pending.push_back(cmd); }
-  void Reset() override { resets++; error = 0u; }
+  void Reset() override
+  {
+    resets++;
+    error = 0u;
+    planner.clear();
+    homing = false;
+    if(state == ST_JOG || state == ST_HOME) state = ST_IDLE;
+    // GrblComm abandons the IDs: nothing outstanding is answered OK
+    if(!outstanding.empty()) { outstanding.clear(); last = LINE_FAILED; }
+  }
   void CycleStart() override { cycle_starts++; }
+
+  void Violation(const std::string& what, const std::string& line) { violations.push_back(what + ": " + line); }
+  // GrblComm's checks, then the rules
+  bool Queue(const std::string& line, bool jog)
+  {
+    if(!accept_lines || !in_control || state == ST_UNKNOWN) return false;
+    if(jog && state != ST_IDLE && state != ST_JOG) return false;
+    if(!outstanding.empty()) Violation("second line in flight", line);
+    if(error != 0u) Violation("line with the command path closed", line);
+    lines.push_back(line);
+    outstanding.push_back(line);
+    have_line = true;
+    return true;
+  }
   bool SendLine(const char* line) override
   {
-    if(!accept_lines) return false;
-    lines.push_back(line);
-    if(std::strcmp(line, "$B\r") == 0 && signals.find('L') == std::string::npos) block_delete = !block_delete;
+    std::string l = line;
+    if(!Queue(l, false)) return false;
+    if(l.compare(0, 2, "$H") == 0 && !(homing_enabled && single_axis && (state == ST_IDLE || state == ST_ALARM)))
+      Violation("$H not allowed", l);
+    if(l == "$B\r" && signals.find('L') == std::string::npos) block_delete = !block_delete;
     return true;
+  }
+  bool Jog(uint8_t axis, int32_t distance, uint32_t feed_x100) override
+  {
+    char t[64];
+    std::snprintf(t, sizeof(t), "$J=G91%c%ldF%lu", GetAxisLetter(axis), (long)distance, (unsigned long)feed_x100);
+    if(feed_x100 > max_feed_x100) Violation("jog feed above the axis maximum", t);
+    return Queue(t, true);
+  }
+  bool JogToMachineZero(uint8_t axis, uint32_t feed_x100) override
+  {
+    char t[64];
+    std::snprintf(t, sizeof(t), "$J=G53%c0F%lu", GetAxisLetter(axis), (unsigned long)feed_x100);
+    if(feed_x100 > max_feed_x100) Violation("ZRN feed above the axis maximum", t);
+    return Queue(t, true);
+  }
+  LineResult GetLineResult() override
+  {
+    if(!have_line) return LINE_FAILED;
+    return outstanding.empty() ? last : LINE_PENDING;
   }
 
   static int32_t Clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
-  // Execute the queued bytes as grblHAL would
+  void Refuse(uint32_t code) { error = code; last = LINE_FAILED; }
+  // One answered line
+  bool Answer(const std::string& l)
+  {
+    if(error != 0u) { last = LINE_FAILED; return true; }
+    if(l.compare(0, 3, "$J=") == 0)
+    {
+      if((state != ST_IDLE && state != ST_JOG) || refuse_jog) { Refuse(8u); return true; }
+      char letter = l[6];
+      uint8_t axis = (uint8_t)letters.find(letter);
+      long dist = 0; unsigned long f = 0u;
+      bool zero = (l.compare(3, 3, "G53") == 0);
+      std::sscanf(l.c_str() + 7, "%ld F%lu", &dist, &f);
+      if(zero) { dist = -std::lround(pos[axis]); std::sscanf(l.c_str() + 7, "0F%lu", &f); }
+      else { const char* fp = std::strchr(l.c_str(), 'F'); f = std::strtoul(fp + 1, nullptr, 10); }
+      double per_ms = (double)f * 1000.0 / 100.0 / 60000.0; // units per ms(scaler 1000)
+      double ms = (per_ms > 0.0) ? std::fabs((double)dist) / per_ms : 0.0;
+      planner.push_back(Move{axis, (dist < 0) ? -per_ms : per_ms, ms, zero});
+      if(planner.size() > max_planner) max_planner = planner.size();
+      double queued = 0.0;
+      for(const Move& mv : planner) queued += mv.zrn ? 0.0 : mv.ms_left;
+      if(queued > max_queued_ms) max_queued_ms = queued;
+      state = ST_JOG;
+      jogging = true;
+      last = LINE_OK;
+      return true;
+    }
+    if(l.compare(0, 2, "$H") == 0)
+    {
+      if(!homing_enabled || !single_axis || (state != ST_IDLE && state != ST_ALARM)) { Refuse(5u); return true; }
+      homing = true; home_ms_left = HOME_MS; home_axis = (uint8_t)letters.find(l[2]); state = ST_HOME;
+      return false; // answered when done
+    }
+    if(l.compare(0, 4, "M64 ") == 0 || l.compare(0, 4, "M65 ") == 0)
+    {
+      long port = std::strtol(l.c_str() + 5, nullptr, 10);
+      if(state != ST_IDLE) { Refuse(9u); return true; }
+      if(port < 0 || port >= aux_count) { Refuse(39u); return true; }
+      aux_out[port] = (l[2] == '4');
+      last = LINE_OK;
+      return true;
+    }
+    last = LINE_OK;
+    return true;
+  }
+  // Execute the queued bytes as grblHAL would, answer lines, move
   void Execute(void)
   {
     for(uint8_t c : pending)
@@ -124,11 +272,58 @@ struct Machine : public IPanelMachine
         case CMD_RAPID_RESET:  rapid_ov = 100; break;
         case CMD_RAPID_MEDIUM: rapid_ov = 50; break;
         case CMD_RAPID_LOW:    rapid_ov = 25; break;
+        case CMD_JOG_CANCEL:
+        case CMD_FEED_HOLD:    // a hold ends a jog
+          if(state == ST_JOG) { planner.clear(); jogging = false; state = ST_IDLE; }
+          break;
+        case CMD_STATUS_REPORT_ALL: full_report = true; break;
         default: break;
       }
       if(f != feed || s != spindle || r != rapid_ov) ov_changed = true;
     }
     pending.clear();
+    // $H is answered when homing ends
+    if(!hold_answers && !homing)
+    {
+      while(!outstanding.empty())
+      {
+        if(!Answer(outstanding.front())) break;
+        outstanding.erase(outstanding.begin());
+      }
+    }
+    // A state a test set while moving: IDLE is JOG(grblHAL reports JOG while a
+    // jog runs), any other state ended the motion(alarm, hold, reset)
+    if(!planner.empty() && state != ST_JOG)
+    {
+      if(state == ST_IDLE) state = ST_JOG;
+      else { planner.clear(); jogging = false; }
+    }
+    // 10 ms of motion
+    double t = 10.0;
+    while(t > 0.0 && !planner.empty())
+    {
+      Move& mv = planner.front();
+      double d = (mv.ms_left < t) ? mv.ms_left : t;
+      pos[mv.axis] += mv.per_ms * d;
+      mv.ms_left -= d;
+      t -= d;
+      if(mv.ms_left <= 1e-9) planner.erase(planner.begin());
+    }
+    if(planner.empty() && jogging) { jogging = false; if(state == ST_JOG) state = ST_IDLE; }
+    if(homing)
+    {
+      home_ms_left -= 10.0;
+      if(home_ms_left <= 0.0)
+      {
+        homing = false;
+        homed[home_axis] = true;
+        pos[home_axis] = 0.0;
+        state = ST_IDLE;
+        full_report = true; // H: is reported after homing
+        if(!outstanding.empty()) outstanding.erase(outstanding.begin());
+        last = LINE_OK;
+      }
+    }
   }
   // One status report
   void Report(void)
@@ -141,11 +336,23 @@ struct Machine : public IPanelMachine
       rep_feed = feed; rep_rapid = rapid_ov; rep_spindle = spindle;
       ov_changed = false;
     }
+    if(full_report)
+    {
+      rep_homed_known = true;
+      for(int i = 0; i < 6; i++) rep_homed[i] = homed[i];
+      full_report = false;
+    }
   }
   size_t Count(uint8_t cmd) const
   {
     size_t n = 0u;
     for(uint8_t c : rt) n += (c == cmd);
+    return n;
+  }
+  size_t CountLines(const char* prefix) const
+  {
+    size_t n = 0u;
+    for(const std::string& l : lines) n += (l.compare(0, std::strlen(prefix), prefix) == 0);
     return n;
   }
 };
@@ -181,6 +388,13 @@ struct Bench
   }
   void Press(uint32_t b) { s.latest.press_cnt[b]++; s.confirmed.press_cnt[b]++; }
   void Sel(uint32_t sel, uint8_t pos) { s.latest.sel[sel] = pos; s.confirmed.sel[sel] = pos; }
+  // The wheel turned by n counts: a new frame
+  void Wheel(int32_t n)
+  {
+    s.latest.mpg_count = panel_mpg_delta(s.latest.mpg_count, -n);
+    s.confirmed.mpg_count = s.latest.mpg_count;
+    s.status_frames++;
+  }
   // Run for ms: the panel every 10 ms, the controller executes bytes every
   // 10 ms and reports every 100 ms
   void Run(uint32_t ms)
@@ -603,10 +817,17 @@ static void TestMessages(void)
                        "Opt stop: ctrl switch", "Sgl block: ctrl switch", "Blk del: ctrl switch",
                        "Opt stop: no feedback", "Sgl block: no feedback", "Blk del: no feedback",
                        "Blk del: take control", "Coolant: no feedback", "Override: no feedback",
-                       "Panel restarted (WDG)"};
+                       "Panel restarted (WDG)", "Axis selector invalid", "Axis not available",
+                       "Axis not referenced", "Take control (MPG btn)", "Aux output on: no jog", "Wait: axis moving",
+                       "ZRN: only when idle", "Home: only idle/alarm", "Homing disabled ($22)",
+                       "1-axis homing off $22", "Lube disabled", "Tool declamp disabled", "Aux port not reported",
+                       "Aux port 255 not found", "Lube: only when idle", "Declamp: only idle", "Declamp: Jog mode only",
+                       "Declamp: spindle on", "Declamp: wait spindle", "Aux output 255 may be ON",
+                       "Aux 255 ON: press Reset"};
   for(const char* t : all)
   {
     if(std::strncmp(t, "Error", 5) == 0) continue; // cut to the limit, checked below
+    if(std::strstr(t, "255") != nullptr) continue;  // numbered: port 0-9 fits, checked below
     CHECK(std::strlen(t) <= PanelCtrl::MSG_LEN);
   }
   b.Button(PANEL_BTN_ESTOP, false);
@@ -617,6 +838,623 @@ static void TestMessages(void)
   Section("messages");
 }
 
+// *****************************************************************************
+// ***   M6: motion and aux outputs   ******************************************
+// *****************************************************************************
+static bool NoViolations(const Bench& b)
+{
+  for(const std::string& v : b.m.violations) std::printf("  violation: %s\n", v.c_str());
+  return b.m.violations.empty();
+}
+
+static void TestJog(void)
+{
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Run(50u);
+  // Held without a press(held across the change): nothing
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(200u);
+  CHECK(b.m.lines.empty());
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(20u);
+  // Press and hold: 60 ms segments at the jog feed(1000 mm/min = 1 mm)
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(10u);
+  CHECK(b.m.lines.size() == 1u && b.m.lines[0] == "$J=G91X1000F100000");
+  b.Run(1000u);
+  CHECK(b.m.max_planner <= 2u);
+  // About 1 s at 1000 mm/min: 16.7 mm, within one segment
+  CHECK(b.m.pos[0] > 15000.0 && b.m.pos[0] < 18700.0);
+  CHECK(b.m.state == IPanelMachine::ST_JOG);
+  // Release: cancel at once, the axis stops
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  size_t cancels = b.m.Count(IPanelMachine::CMD_JOG_CANCEL);
+  b.Run(10u);
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) == cancels + 1u);
+  CHECK(b.m.planner.empty());
+  double stop_pos = b.m.pos[0];
+  size_t lines = b.m.lines.size();
+  b.Run(300u);
+  CHECK(b.m.pos[0] == stop_pos);
+  CHECK(b.m.lines.size() == lines);
+  // Jog -: negative segments
+  b.Press(PANEL_BTN_JOG_MINUS);
+  b.Button(PANEL_BTN_JOG_MINUS, true);
+  b.Run(300u);
+  CHECK(b.m.lines.back() == "$J=G91X-1000F100000");
+  CHECK(b.m.pos[0] < stop_pos);
+  // The other button too: cancel, and nothing until a new press
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(10u);
+  CHECK(b.m.planner.empty());
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  lines = b.m.lines.size();
+  b.Run(300u);
+  CHECK(b.m.lines.size() == lines);
+  b.Button(PANEL_BTN_JOG_MINUS, false);
+  b.Run(100u);
+  // Manual Rapid: the axis maximum times the rapid selector
+  b.Button(PANEL_BTN_RAPID, true);
+  b.Sel(PANEL_SEL_RAPID_STEP, 1u); // 25 %
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(10u);
+  CHECK(b.m.lines.back() == "$J=G91X1250F125000");
+  b.Sel(PANEL_SEL_RAPID_STEP, 4u); // no change: keeps 25 %
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91X1250F125000");
+  b.Sel(PANEL_SEL_RAPID_STEP, 3u); // 100 %
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91X5000F500000");
+  CHECK(b.m.max_planner <= 2u);
+  b.Button(PANEL_BTN_RAPID, false);
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91X1000F100000");
+  // Mode or axis change: cancel, the held button needs a new press
+  b.Sel(PANEL_SEL_AXIS, 2u);
+  b.Run(10u);
+  CHECK(b.m.planner.empty());
+  lines = b.m.lines.size();
+  b.Run(300u);
+  CHECK(b.m.lines.size() == lines);
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(50u);
+  // Y now
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91Y1000F100000");
+  // Link lost: cancel; back UP: the held button doesn't restart
+  b.s.up = false;
+  b.Run(10u);
+  CHECK(b.m.planner.empty());
+  b.s.up = true;
+  b.s.generation++;
+  lines = b.m.lines.size();
+  b.Run(300u);
+  CHECK(b.m.lines.size() == lines);
+  // E-stop, error, lost control: each cancels
+  struct { int what; } stops[] = {{0}, {1}, {2}, {3}};
+  for(auto st : stops)
+  {
+    b.Button(PANEL_BTN_JOG_PLUS, false);
+    b.Run(50u);
+    b.Press(PANEL_BTN_JOG_PLUS);
+    b.Button(PANEL_BTN_JOG_PLUS, true);
+    b.Run(100u);
+    CHECK(b.m.state == IPanelMachine::ST_JOG);
+    if(st.what == 0) b.Button(PANEL_BTN_ESTOP, true);
+    if(st.what == 1) b.m.error = 15u;
+    if(st.what == 2) b.m.in_control = false;
+    if(st.what == 3) b.s.latest.flags = PANEL_FLAG_INPUT_FAULT;
+    b.Run(10u);
+    CHECK(b.m.planner.empty());
+    b.Button(PANEL_BTN_ESTOP, false);
+    b.m.error = 0u;
+    b.m.in_control = true;
+    b.s.latest.flags = 0u;
+    lines = b.m.lines.size();
+    b.Run(200u);
+    CHECK(b.m.lines.size() == lines);
+  }
+  // A refused segment ends the jog
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(50u);
+  b.m.refuse_jog = true;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(200u);
+  CHECK(b.m.error == 8u);
+  CHECK(b.Msg() == "Error 8: press Reset");
+  b.m.refuse_jog = false;
+  b.Press(PANEL_BTN_RESET);
+  b.Run(50u);
+  CHECK(b.m.error == 0u);
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(50u);
+  CHECK(NoViolations(b));
+  Section("Jog");
+}
+
+static void TestJogCancelLost(void)
+{
+  // 0x85 lost: the axis runs on by two segments at most
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Run(50u);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(500u);
+  b.m.deaf = true;
+  double at_release = b.m.pos[0];
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(500u);
+  CHECK(b.m.pos[0] - at_release <= 2.0 * 1000.0 + 1.0);
+  CHECK(b.m.planner.empty());
+  b.m.deaf = false;
+  // A segment answered after the cancel: a second cancel follows its "ok"
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(300u);
+  b.m.hold_answers = true;
+  b.Run(60u);
+  size_t cancels = b.m.Count(IPanelMachine::CMD_JOG_CANCEL);
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(10u);
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) == cancels + 1u);
+  b.m.hold_answers = false;
+  b.Run(20u);
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) == cancels + 2u);
+  CHECK(b.m.planner.empty());
+  // No answer at all: given up after LINE_TIMEOUT_MS, the jog stops
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(400u);
+  CHECK(b.m.state == IPanelMachine::ST_JOG);
+  b.m.hold_answers = true;
+  size_t lines = b.m.lines.size();
+  b.Run(PanelCtrl::LINE_TIMEOUT_MS + 100u);
+  CHECK(b.m.lines.size() <= lines + 1u);
+  b.m.hold_answers = false;
+  b.m.outstanding.clear();
+  b.Run(100u);
+  lines = b.m.lines.size();
+  b.Run(300u);
+  CHECK(b.m.lines.size() == lines); // still held, needs a new press
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(50u);
+  Section("jog cancel lost or late");
+}
+
+static void TestMpg(void)
+{
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_MPG);
+  b.Sel(PANEL_SEL_RAPID_STEP, 1u); // 0.001 mm
+  b.Run(50u);
+  // 4 counts: one detent of 0.001 mm, at the axis maximum
+  b.Wheel(4);
+  b.Run(10u);
+  CHECK(b.m.lines.size() == 1u && b.m.lines[0] == "$J=G91X1F500000");
+  // 3 counts: no detent yet; one more makes it
+  b.Wheel(3);
+  b.Run(50u);
+  CHECK(b.m.lines.size() == 1u);
+  b.Wheel(1);
+  b.Run(50u);
+  CHECK(b.m.lines.size() == 2u);
+  // Step 1.0 mm, backwards
+  b.Sel(PANEL_SEL_RAPID_STEP, 4u);
+  b.Run(50u);
+  b.Wheel(-8);
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91X-2000F500000");
+  CHECK(std::fabs(b.m.pos[0] - (2.0 - 2000.0)) < 0.01);
+  // Implausible jump: discarded, no motion, baseline moves on
+  uint32_t discarded = b.ctrl.GetMpgDiscarded();
+  size_t lines = b.m.lines.size();
+  b.Wheel(100000);
+  b.Run(100u);
+  CHECK(b.ctrl.GetMpgDiscarded() == discarded + 1u);
+  CHECK(b.m.lines.size() == lines);
+  b.Wheel(4);
+  b.Run(100u);
+  CHECK(b.m.lines.back() == "$J=G91X1000F500000");
+  // Many detents while a move is in flight are sent as one
+  b.m.hold_answers = true;
+  b.Sel(PANEL_SEL_RAPID_STEP, 2u); // 0.01 mm
+  b.Run(10u);
+  b.Wheel(4);
+  b.Run(10u);
+  for(int i = 0; i < 5; i++) { b.Wheel(4); b.Run(10u); }
+  b.m.hold_answers = false;
+  b.Run(30u);
+  CHECK(b.m.lines.back() == "$J=G91X50F500000");
+  // Lag limit: a slow axis gets no more than MPG_LAG_MS of travel queued
+  b.Run(200u);
+  b.m.max_feed_x100 = 60000u; // 600 mm/min: 2 mm in 200 ms
+  b.Sel(PANEL_SEL_RAPID_STEP, 4u);
+  b.Run(50u);
+  double before = b.m.pos[0];
+  for(int i = 0; i < 20; i++) { b.Wheel(40); b.Run(10u); } // 10 detents per 10 ms
+  b.Run(2000u);
+  // Way below the 200 detents turned
+  CHECK(b.m.pos[0] - before < 20.0 * 1000.0);
+  CHECK(b.m.planner.empty());
+  b.m.max_feed_x100 = 500000u;
+  // Other modes, invalid step, link loss: counts dropped, not kept
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(50u);
+  lines = b.m.lines.size();
+  b.Wheel(40);
+  b.Run(50u);
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_MPG);
+  b.Run(200u);
+  CHECK(b.m.lines.size() == lines);
+  b.Sel(PANEL_SEL_RAPID_STEP, PANEL_SEL_INVALID);
+  b.Wheel(40);
+  b.Run(50u);
+  b.Sel(PANEL_SEL_RAPID_STEP, 4u);
+  b.Run(200u);
+  CHECK(b.m.lines.size() == lines);
+  b.s.up = false;
+  b.Run(20u);
+  b.s.latest.mpg_count += 40;
+  b.s.status_frames++;
+  b.s.up = true;
+  b.s.generation++;
+  b.Run(200u);
+  CHECK(b.m.lines.size() == lines);
+  // Jog buttons do nothing in MPG mode
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(200u);
+  CHECK(b.m.lines.size() == lines);
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  // The rapid override isn't touched in MPG mode
+  CHECK(b.m.Count(IPanelMachine::CMD_RAPID_RESET) + b.m.Count(IPanelMachine::CMD_RAPID_LOW) +
+        b.m.Count(IPanelMachine::CMD_RAPID_MEDIUM) == 0u);
+  CHECK(NoViolations(b));
+  Section("MPG");
+}
+
+static void TestZrnHome(void)
+{
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_ZRN);
+  b.Run(10u);
+  // Homed state unknown: asked for(0x87), at most once a second
+  CHECK(b.m.Count(IPanelMachine::CMD_STATUS_REPORT_ALL) == 1u);
+  b.m.full_report = false; // the report didn't come
+  b.m.Execute();
+  b.Run(500u);
+  CHECK(b.m.Count(IPanelMachine::CMD_STATUS_REPORT_ALL) == 1u);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.empty());
+  CHECK(b.Msg() == "Axis not referenced");
+  b.Run(600u);
+  CHECK(b.m.rep_homed_known);
+  CHECK(b.m.Count(IPanelMachine::CMD_STATUS_REPORT_ALL) == 2u);
+  // Known, not homed: refused
+  b.Press(PANEL_BTN_JOG_MINUS);
+  b.Run(10u);
+  CHECK(b.m.lines.empty());
+  CHECK(b.Msg() == "Axis not referenced");
+  // Home mode: $HX
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_HOME);
+  b.Run(50u);
+  b.m.homing_enabled = false;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.Msg() == "Homing disabled ($22)");
+  b.m.homing_enabled = true;
+  b.m.single_axis = false;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.Msg() == "1-axis homing off $22");
+  CHECK(b.m.lines.empty());
+  b.m.single_axis = true;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.size() == 1u && b.m.lines[0] == "$HX\r");
+  CHECK(b.m.state == IPanelMachine::ST_HOME);
+  // A press while homing does nothing; homing ends with the answer
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(300u);
+  CHECK(b.m.lines.size() == 1u);
+  b.Run(400u);
+  CHECK(b.m.state == IPanelMachine::ST_IDLE && b.m.homed[0]);
+  // From ALARM too, but not with the E-stop
+  b.Sel(PANEL_SEL_AXIS, 2u);
+  b.m.state = IPanelMachine::ST_ALARM;
+  b.Run(50u);
+  b.Button(PANEL_BTN_ESTOP, true);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.size() == 1u);
+  b.Button(PANEL_BTN_ESTOP, false);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.back() == "$HY\r");
+  b.Run(700u);
+  // Not in JOG or RUN
+  b.m.state = IPanelMachine::ST_RUN;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.Msg() == "Home: only idle/alarm");
+  b.m.state = IPanelMachine::ST_IDLE;
+  // ZRN of a homed axis: one jog to machine zero, at the ZRN feed
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_ZRN);
+  b.Sel(PANEL_SEL_AXIS, 1u);
+  b.Run(50u);
+  b.m.pos[0] = 30000.0; // 30 mm
+  b.Press(PANEL_BTN_JOG_MINUS);
+  b.Run(10u);
+  CHECK(b.m.lines.back() == "$J=G53X0F100000");
+  b.Run(500u);
+  // One-shot: keeps going with the button released
+  CHECK(b.m.state == IPanelMachine::ST_JOG);
+  CHECK(b.m.pos[0] < 30000.0);
+  // Another press stops it
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.planner.empty());
+  size_t lines = b.m.lines.size();
+  b.Run(200u);
+  CHECK(b.m.lines.size() == lines);
+  // Next press: again, to the end
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(3000u);
+  CHECK(std::fabs(b.m.pos[0]) < 1.0);
+  // Feed clamped to the axis maximum(F7)
+  b.ctrl.Init();
+  PanelCtrl::Config cfg;
+  cfg.zrn_feed = 9000u;
+  b.ctrl.SetConfig(cfg);
+  b.s.generation++;
+  b.m.pos[0] = 1000.0;
+  b.Run(50u);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.back() == "$J=G53X0F500000");
+  b.Run(500u);
+  // Not idle: refused
+  b.m.state = IPanelMachine::ST_RUN;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.Msg() == "ZRN: only when idle");
+  b.m.state = IPanelMachine::ST_IDLE;
+  // Mode change stops ZRN
+  b.m.pos[0] = 50000.0;
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(100u);
+  CHECK(b.m.state == IPanelMachine::ST_JOG);
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(10u);
+  CHECK(b.m.planner.empty());
+  CHECK(NoViolations(b));
+  Section("ZRN and Home");
+}
+
+static void TestAux(void)
+{
+  Bench b;
+  b.m.aux_count = -1;
+  b.Run(50u);
+  // Port count unknown: refused
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(10u);
+  CHECK(b.m.lines.empty());
+  CHECK(b.Msg() == "Aux port not reported");
+  b.Button(PANEL_BTN_LUBE, false);
+  b.m.aux_count = 4;
+  b.Run(PanelCtrl::EVENT_MS);
+  // Lube: momentary
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(50u);
+  CHECK(b.m.lines.size() == 1u && b.m.lines[0] == "M64 P0\r");
+  CHECK(b.m.aux_out[0]);
+  CHECK(b.Msg() == "");
+  b.Run(200u);
+  CHECK(b.m.lines.size() == 1u);
+  // Jog refused while it may be on
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Run(20u);
+  // (mode change dropped the lube press: it goes off)
+  CHECK(b.m.lines.back() == "M65 P0\r");
+  CHECK(!b.m.aux_out[0]);
+  b.Button(PANEL_BTN_LUBE, false);
+  b.Run(50u);
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(50u);
+  CHECK(b.m.aux_out[0]);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Aux output on: no jog");
+  CHECK(b.m.CountLines("$J=") == 0u);
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Button(PANEL_BTN_LUBE, false);
+  b.Run(50u);
+  CHECK(!b.m.aux_out[0]);
+  // Not idle: refused; can't switch off until idle(F17)
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(50u);
+  CHECK(b.m.aux_out[0]);
+  b.m.state = IPanelMachine::ST_ALARM;
+  b.Run(50u);
+  CHECK(b.m.aux_out[0]);
+  CHECK(b.Msg() == "Aux output 0 may be ON");
+  b.m.state = IPanelMachine::ST_IDLE;
+  b.Run(50u);
+  CHECK(!b.m.aux_out[0]);
+  CHECK(b.Msg() != "Aux output 0 may be ON");
+  b.Button(PANEL_BTN_LUBE, false);
+  b.m.state = IPanelMachine::ST_JOG;
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Lube: only when idle");
+  b.m.state = IPanelMachine::ST_IDLE;
+  b.Button(PANEL_BTN_LUBE, false);
+  b.Run(50u);
+  // Error while on: off needs Reset first
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(50u);
+  b.m.error = 15u;
+  b.Run(50u);
+  CHECK(b.Msg() == "Error 15: press Reset");
+  b.m.error = 0u;
+  b.m.state = IPanelMachine::ST_IDLE;
+  // Link lost while on: switched off
+  b.Run(20u);
+  b.Press(PANEL_BTN_LUBE);
+  b.Run(50u);
+  CHECK(b.m.aux_out[0]);
+  b.s.up = false;
+  b.Run(50u);
+  CHECK(!b.m.aux_out[0]);
+  b.s.up = true;
+  b.s.generation++;
+  b.Run(200u);
+  CHECK(!b.m.aux_out[0]); // still held: needs a new press
+  b.Button(PANEL_BTN_LUBE, false);
+  b.Run(20u);
+  // Tool Declamp: Jog mode, spindle stopped for the spin-down wait
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Declamp: Jog mode only");
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.m.spindle_on = true;
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Declamp: spindle on");
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.m.spindle_on = false;
+  b.m.rpm = 300u; // still turning
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Declamp: spindle on");
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.m.rpm = 0u;
+  b.Run(4000u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Declamp: wait spindle");
+  CHECK(!b.m.aux_out[1]);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.Run(1000u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(20u);
+  CHECK(b.m.lines.back() == "M64 P1\r");
+  CHECK(b.m.aux_out[1]);
+  // The spindle starts while declamped: clamp at once
+  b.m.spindle_on = true;
+  b.Run(20u);
+  CHECK(b.m.lines.back() == "M65 P1\r");
+  CHECK(!b.m.aux_out[1]);
+  b.m.spindle_on = false;
+  b.Run(6000u);
+  CHECK(!b.m.aux_out[1]); // needs a new press
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.Run(20u);
+  // Disabled port, port beyond the controller's
+  b.ctrl.Init();
+  PanelCtrl::Config cfg;
+  cfg.declamp_port = -1;
+  b.ctrl.SetConfig(cfg);
+  b.s.generation++;
+  b.Run(20u);
+  b.Press(PANEL_BTN_TOOL_DECLAMP);
+  b.Button(PANEL_BTN_TOOL_DECLAMP, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Tool declamp disabled");
+  b.Button(PANEL_BTN_TOOL_DECLAMP, false);
+  b.m.aux_count = 0;
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Aux port 0 not found");
+  b.Button(PANEL_BTN_LUBE, false);
+  b.Run(20u);
+  CHECK(b.m.error == 0u);
+  // Not in control
+  b.m.aux_count = 4;
+  b.m.in_control = false;
+  b.Press(PANEL_BTN_LUBE);
+  b.Button(PANEL_BTN_LUBE, true);
+  b.Run(10u);
+  CHECK(b.Msg() == "Take control (MPG btn)");
+  b.Button(PANEL_BTN_LUBE, false);
+  b.m.in_control = true;
+  b.Run(20u);
+  CHECK(NoViolations(b));
+  Section("aux outputs");
+}
+
+static void TestAxisSelector(void)
+{
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Sel(PANEL_SEL_AXIS, PANEL_SEL_INVALID);
+  b.Run(20u);
+  CHECK(b.Msg() == "Axis selector invalid");
+  b.Sel(PANEL_SEL_AXIS, 6u); // reserved
+  b.Run(20u);
+  CHECK(b.Msg() == "Axis selector invalid");
+  b.Sel(PANEL_SEL_AXIS, 4u); // B on a 3 axis machine
+  b.Run(20u);
+  CHECK(b.Msg() == "Axis not available");
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(100u);
+  CHECK(b.m.lines.empty());
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  // 5 axes XYZAB: B is index 4
+  b.m.axes = 5u;
+  b.Run(20u);
+  CHECK(b.Msg() == "");
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Button(PANEL_BTN_JOG_PLUS, true);
+  b.Run(20u);
+  CHECK(!b.m.lines.empty() && b.m.lines.back() == "$J=G91B1000F100000");
+  b.Button(PANEL_BTN_JOG_PLUS, false);
+  b.Run(20u);
+  // Renamed axis: the letter must match
+  b.m.letters = "XYZAUC";
+  b.Run(20u);
+  CHECK(b.Msg() == "Axis not available");
+  // Not in control: told in motion modes
+  b.m.letters = "XYZABC";
+  b.m.in_control = false;
+  b.Run(20u);
+  CHECK(b.Msg() == "Take control (MPG btn)");
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(20u);
+  CHECK(b.Msg() == "");
+  CHECK(NoViolations(b));
+  Section("axis selector");
+}
+
 // Random run: invariants over a long random sequence of panel inputs and
 // controller states
 static void TestRandom(uint32_t seed)
@@ -624,6 +1462,14 @@ static void TestRandom(uint32_t seed)
   rng_state = seed;
   Bench b;
   uint32_t expected_starts = 0u, expected_resets = 0u;
+  // Cycles in a row in which no panel motion may run, and since when the
+  // spindle has been off as PanelCtrl sees it
+  uint32_t no_motion_cycles = 0u, quiet_cycles = 0u;
+  uint32_t spindle_seen_ms = 0u;
+  uint32_t generation = b.s.generation;
+  int failures_before = failures;
+  size_t jog_lines = 0u, mpg_lines = 0u, zrn_lines = 0u, home_lines = 0u, aux_lines = 0u;
+  static const uint32_t held_btns[4] = {PANEL_BTN_JOG_PLUS, PANEL_BTN_JOG_MINUS, PANEL_BTN_LUBE, PANEL_BTN_TOOL_DECLAMP};
   for(uint32_t step = 0u; step < 200000u; step++)
   {
     uint32_t r = Rnd();
@@ -631,18 +1477,44 @@ static void TestRandom(uint32_t seed)
     size_t rt_before = b.m.rt.size();
     uint32_t starts_before = b.m.cycle_starts;
     // Random changes
-    switch(r % 16u)
+    switch(r % 24u)
     {
-      case 0: b.m.state = (IPanelMachine::State)(Rnd() % 11u); break;
-      case 1: b.m.in_control = (Rnd() & 1u) != 0u; break;
-      case 2: b.m.error = (Rnd() % 4u == 0u) ? 15u : 0u; break;
-      case 3: b.m.program_running = (Rnd() & 1u) != 0u; break;
+      // Mostly IDLE and no error: motion needs them
+      // grblHAL never reports Idle with motion queued: IDLE isn't forced then
+      case 0:
+      {
+        IPanelMachine::State ns = (Rnd() % 3u == 0u) ? (IPanelMachine::State)(Rnd() % 11u) : IPanelMachine::ST_IDLE;
+        if((ns != IPanelMachine::ST_IDLE) || b.m.planner.empty()) b.m.state = ns;
+        break;
+      }
+      case 1: b.m.in_control = (Rnd() % 4u) != 0u; break;
+      case 2: b.m.error = (Rnd() % 8u == 0u) ? 15u : 0u; break;
+      case 3: b.m.program_running = (Rnd() % 4u) == 0u; break;
       case 4: b.Button(Rnd() % PANEL_BTN_COUNT, (Rnd() & 1u) != 0u); break;
-      case 5: b.Sel(Rnd() % PANEL_SEL_COUNT, (Rnd() % 8u == 0u) ? PANEL_SEL_INVALID : (uint8_t)(1u + Rnd() % 4u)); break;
+      case 5:
+      {
+        uint32_t sel = Rnd() % PANEL_SEL_COUNT;
+        b.Sel(sel, (uint8_t)((Rnd() % 8u == 0u) ? PANEL_SEL_INVALID : (1u + Rnd() % panel_sel_positions((uint_fast8_t)sel))));
+        break;
+      }
       case 6: { uint32_t btn = Rnd() % PANEL_BTN_COUNT; if(btn != PANEL_BTN_RESET) b.s.latest.press_cnt[btn]++; } break;
       case 7: { bool was = b.s.up; b.s.up = (Rnd() % 8u) != 0u; if(b.s.up && !was) b.s.generation++; } break;
       case 8: b.m.deaf = (Rnd() % 4u) == 0u; break;
       case 9: b.m.signals = (Rnd() % 4u == 0u) ? "TQL" : ""; b.m.signals_known = (Rnd() % 8u) != 0u; break;
+      case 10: case 11: b.Wheel((int32_t)(Rnd() % 41u) - 20); break;
+      case 12: case 13: { uint32_t btn = held_btns[Rnd() % 4u]; b.Press(btn); b.Button(btn, true); } break;
+      case 14: b.Button(held_btns[Rnd() % 4u], false); break;
+      case 15: b.m.spindle_on = (Rnd() % 3u) == 0u; b.m.rpm = (Rnd() % 4u == 0u) ? 500u : 0u; break;
+      case 16: b.m.aux_count = (Rnd() % 4u == 0u) ? -1 : (int32_t)(Rnd() % 4u); break;
+      case 17:
+        b.m.homing_enabled = (Rnd() % 4u) != 0u;
+        b.m.single_axis = (Rnd() % 4u) != 0u;
+        for(int i = 0; i < 6; i++) b.m.homed[i] = (Rnd() & 1u) != 0u;
+        b.m.full_report = true;
+        break;
+      case 18: b.m.accept_lines = (Rnd() % 8u) != 0u; break;
+      case 19: b.m.refuse_jog = (Rnd() % 16u) == 0u; break;
+      case 20: b.m.hold_answers = (Rnd() % 16u) == 0u; break;
       default: break;
     }
     // A confirmed press of Cycle Start sometimes
@@ -656,24 +1528,103 @@ static void TestRandom(uint32_t seed)
       for(uint32_t i = 0u; i < PANEL_BTN_COUNT; i++)
         if(i != PANEL_BTN_CYCLE_START) b.s.confirmed.press_cnt[i] = b.s.latest.press_cnt[i];
     }
+    // What PanelCtrl sees in this cycle
     PanelLinkCore::Snapshot s = b.s;
+    struct
+    {
+      bool in_control, program_running, spindle_on, rep_estop, deaf, hold_answers, rep_homed_known;
+      IPanelMachine::State state;
+      uint32_t error, rpm;
+      int32_t aux_count;
+      std::string letters;
+      bool rep_homed[6];
+    } pre = {b.m.in_control, b.m.program_running, b.m.spindle_on, b.m.rep_estop, b.m.deaf, b.m.hold_answers,
+             b.m.rep_homed_known, b.m.state, b.m.error, b.m.rpm, b.m.aux_count, b.m.letters, {}};
+    for(int i = 0; i < 6; i++) pre.rep_homed[i] = b.m.rep_homed[i];
+    uint32_t now = b.now;
     bool up = s.up;
+    if(up && (s.generation != generation)) spindle_seen_ms = now;
+    if(up) generation = s.generation;
+    if(pre.spindle_on || (pre.rpm != 0u) || (pre.state == IPanelMachine::ST_UNKNOWN)) spindle_seen_ms = now;
+    uint8_t mode = panel_sel_check(PANEL_SEL_MODE, s.confirmed.sel[PANEL_SEL_MODE]);
+    if(mode == PANEL_SEL_INVALID || mode > PanelCtrl::MODE_HOME) mode = PanelCtrl::MODE_CANCEL;
+    bool estop = ((s.latest.buttons & (1u << PANEL_BTN_ESTOP)) != 0u) || (s.latest.flags & PANEL_FLAG_INPUT_FAULT) ||
+                 pre.rep_estop;
+    bool stopped = estop || pre.state == IPanelMachine::ST_ALARM;
+    bool jog_held = (s.confirmed.buttons & ((1u << PANEL_BTN_JOG_PLUS) | (1u << PANEL_BTN_JOG_MINUS))) != 0u;
+
     b.Run(10u);
-    bool stopped = ((s.latest.buttons & (1u << PANEL_BTN_ESTOP)) != 0u) || (s.latest.flags & PANEL_FLAG_INPUT_FAULT) ||
-                   b.m.rep_estop || b.m.state == IPanelMachine::ST_ALARM;
-    // Nothing at all without the link
+
+    // Nothing but jog cancel and switching aux outputs off without the link
     if(!up)
     {
-      CHECK(b.m.lines.size() == lines_before);
-      CHECK(b.m.rt.size() == rt_before);
+      for(size_t i = lines_before; i < b.m.lines.size(); i++) CHECK(b.m.lines[i].compare(0, 4, "M65 ") == 0);
+      for(size_t i = rt_before; i < b.m.rt.size(); i++) CHECK(b.m.rt[i] == IPanelMachine::CMD_JOG_CANCEL);
       CHECK(b.m.cycle_starts == starts_before);
     }
-    // A line only in control, in IDLE, no program, path open, and only $B
-    if(b.m.lines.size() != lines_before)
+    // Every line in its mode and state
+    for(size_t i = lines_before; i < b.m.lines.size(); i++)
     {
-      CHECK(b.m.in_control && b.m.state == IPanelMachine::ST_IDLE && !b.m.program_running && b.m.error == 0u);
-      CHECK(b.m.lines.back() == "$B\r");
+      const std::string& l = b.m.lines[i];
+      CHECK(pre.in_control);
+      if(l.compare(0, 6, "$J=G91") == 0)
+      {
+        CHECK(up && !stopped && (mode == PanelCtrl::MODE_JOG || mode == PanelCtrl::MODE_MPG));
+        if(mode == PanelCtrl::MODE_JOG) jog_lines++; else mpg_lines++;
+      }
+      else if(l.compare(0, 6, "$J=G53") == 0)
+      {
+        CHECK(up && !stopped && mode == PanelCtrl::MODE_ZRN && pre.state == IPanelMachine::ST_IDLE);
+        uint8_t axis = (uint8_t)pre.letters.find(l[6]);
+        CHECK(pre.rep_homed_known && axis < 6u && pre.rep_homed[axis]);
+        zrn_lines++;
+      }
+      else if(l.compare(0, 2, "$H") == 0)
+      {
+        CHECK(up && !estop && mode == PanelCtrl::MODE_HOME);
+        home_lines++;
+      }
+      else if(l.compare(0, 4, "M64 ") == 0)
+      {
+        long port = std::strtol(l.c_str() + 5, nullptr, 10);
+        CHECK(up && !stopped && pre.state == IPanelMachine::ST_IDLE && !pre.program_running);
+        CHECK(port < pre.aux_count);
+        if(port == 1)
+        {
+          CHECK(mode == PanelCtrl::MODE_JOG && !pre.spindle_on && pre.rpm == 0u);
+          CHECK((uint32_t)(now - spindle_seen_ms) >= 5000u);
+        }
+        aux_lines++;
+      }
+      else if(l.compare(0, 4, "M65 ") == 0)
+      {
+        CHECK(pre.state == IPanelMachine::ST_IDLE && !pre.program_running);
+      }
+      else
+      {
+        CHECK(l == "$B\r");
+        CHECK(pre.state == IPanelMachine::ST_IDLE && !pre.program_running);
+      }
     }
+    // Panel motion ends within a few cycles once it isn't allowed. A stop
+    // made while the controller ignored bytes or answered late takes longer:
+    // the cancel is repeated while JOG stays(SYNC_RETRY_MS after two
+    // reports), and a late segment is cancelled one cycle after its "ok".
+    bool no_motion = !up || stopped || (pre.error != 0u) ||
+                     (mode != PanelCtrl::MODE_JOG && mode != PanelCtrl::MODE_MPG && mode != PanelCtrl::MODE_ZRN) ||
+                     (mode == PanelCtrl::MODE_JOG && !jog_held) || (!pre.in_control && mode != PanelCtrl::MODE_ZRN);
+    no_motion_cycles = no_motion ? (no_motion_cycles + 1u) : 0u;
+    quiet_cycles = (b.m.deaf || pre.deaf || b.m.hold_answers || pre.hold_answers) ? 0u : (quiet_cycles + 1u);
+    // A cancel lost before the window(a stop the model doesn't see, such as
+    // a jog press ending ZRN) is repeated SYNC_RETRY_MS after it: the margin.
+    const uint32_t retry_cycles = PanelCtrl::SYNC_RETRY_MS / 10u + 10u;
+    if((no_motion_cycles >= 3u) && ((quiet_cycles >= no_motion_cycles + retry_cycles) || (quiet_cycles >= 100u)))
+    {
+      CHECK(b.m.planner.empty());
+    }
+    // Queued travel: jog segments keep two(2 * SEG_MS), an MPG move waits
+    // for one segment's time and is at most MPG_LAG_MS long(plus a tick)
+    CHECK(b.m.max_queued_ms <= (double)(PanelCtrl::SEG_MS + PanelCtrl::MPG_LAG_MS + 10u));
     // Cycle Start only from a confirmed press, never while stopped
     if(b.m.cycle_starts != starts_before)
     {
@@ -690,10 +1641,16 @@ static void TestRandom(uint32_t seed)
       if(c == IPanelMachine::CMD_OPTIONAL_STOP_TOGGLE) CHECK(b.m.signals_known && !b.m.HasSignal('T'));
       if(c == IPanelMachine::CMD_SINGLE_BLOCK_TOGGLE) CHECK(b.m.signals_known && !b.m.HasSignal('Q'));
     }
+    if(failures - failures_before > 20) break;
   }
+  CHECK(NoViolations(b));
   CHECK(b.m.cycle_starts == expected_starts);
   CHECK(b.m.resets <= expected_resets);
   CHECK(b.m.cycle_starts > 10u);
+  // Every kind of line was exercised
+  std::printf("  random run: %zu jog, %zu MPG, %zu ZRN, %zu home, %zu aux lines\n", jog_lines, mpg_lines, zrn_lines,
+              home_lines, aux_lines);
+  CHECK(jog_lines > 10u && mpg_lines > 10u && zrn_lines > 0u && home_lines > 0u && aux_lines > 0u);
   Section("random run");
 }
 
@@ -708,6 +1665,12 @@ int main(int argc, char** argv)
   TestCoolant();
   TestOverrides();
   TestMessages();
+  TestJog();
+  TestJogCancelLost();
+  TestMpg();
+  TestZrnHome();
+  TestAux();
+  TestAxisSelector();
   TestRandom(seed);
   if(failures != 0)
   {

@@ -47,6 +47,8 @@ class IPanelMachine
 
     // grblHAL real-time command bytes the panel sends(grblHAL grbl.h)
     static constexpr uint8_t CMD_FEED_HOLD                 = 0x82u;
+    static constexpr uint8_t CMD_JOG_CANCEL                = 0x85u;
+    static constexpr uint8_t CMD_STATUS_REPORT_ALL         = 0x87u;
     static constexpr uint8_t CMD_OPTIONAL_STOP_TOGGLE      = 0x88u;
     static constexpr uint8_t CMD_SINGLE_BLOCK_TOGGLE       = 0x89u;
     static constexpr uint8_t CMD_FEED_COARSE_PLUS          = 0x91u;
@@ -61,6 +63,22 @@ class IPanelMachine
     static constexpr uint8_t CMD_SPINDLE_FINE_PLUS         = 0x9Cu;
     static constexpr uint8_t CMD_SPINDLE_FINE_MINUS        = 0x9Du;
     static constexpr uint8_t CMD_COOLANT_FLOOD_TOGGLE      = 0xA0u;
+
+    // Result of the last line command sent through this interface
+    enum LineResult : uint8_t
+    {
+      LINE_PENDING = 0u, // sent, no answer yet
+      LINE_OK,           // "ok"
+      LINE_FAILED        // error, lost, or another command was sent after it
+    };
+
+    // Homed state of one axis
+    enum Homed : uint8_t
+    {
+      HOMED_UNKNOWN = 0u, // no H: field since the last restart or timeout
+      HOMED_NO,
+      HOMED_YES
+    };
 
     virtual ~IPanelMachine() {};
 
@@ -90,6 +108,28 @@ class IPanelMachine
     virtual uint32_t GetStatusCount() = 0;
     virtual uint32_t GetOverrideCount() = 0;
 
+    // *** Axes and motion(M6) *************************************************
+    // Axes the controller has([AXS:]) and the letter of each: index 0-5 is
+    // X Y Z A B C unless the controller renames them
+    virtual uint32_t GetAxisCount() = 0;
+    virtual char GetAxisLetter(uint8_t axis) = 0;
+    // Integer units per report unit of the axis: 1000(mm, degree) or
+    // 10000(inch). Distances below are in these units.
+    virtual int32_t GetAxisScaler(uint8_t axis) = 0;
+    // Maximum rate($110 + axis) in report units per minute * 100, 0: unknown
+    virtual uint32_t GetAxisMaxFeedX100(uint8_t axis) = 0;
+    // A feed in mm/min(degree/min for a rotary axis) in report units * 100
+    virtual uint32_t FeedToUnitsX100(uint8_t axis, uint32_t mm_per_min) = 0;
+    // $22 bit 0 and bit 1(single axis homing commands)
+    virtual bool IsHomingEnabled() = 0;
+    virtual bool IsSingleAxisHoming() = 0;
+    virtual Homed GetHomed(uint8_t axis) = 0;
+    // Spindle on in the A: field; actual RPM, 0 if not reported
+    virtual bool IsSpindleRunning() = 0;
+    virtual uint32_t GetSpindleRpm() = 0;
+    // Free digital outputs reported in [AUX IO:] of $I, -1: not known
+    virtual int32_t GetAuxOutputCount() = 0;
+
     // *** Commands ************************************************************
     // Poll the status also without control(while the panel link is UP)
     virtual void SetPolling(bool on) = 0;
@@ -102,6 +142,12 @@ class IPanelMachine
     virtual void CycleStart() = 0;
     // A line command, terminator included. False if it wasn't queued.
     virtual bool SendLine(const char* line) = 0;
+    // Incremental jog(G91) of distance at feed_x100, and a jog to machine
+    // zero(G53) of one axis. False if it wasn't queued.
+    virtual bool Jog(uint8_t axis, int32_t distance, uint32_t feed_x100) = 0;
+    virtual bool JogToMachineZero(uint8_t axis, uint32_t feed_x100) = 0;
+    // Result of the last SendLine()/Jog()/JogToMachineZero() that was queued
+    virtual LineResult GetLineResult() = 0;
 };
 
 #endif

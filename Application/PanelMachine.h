@@ -48,6 +48,30 @@ class PanelMachine : public IPanelMachine
     void Reset() override;
     void CycleStart() override;
     bool SendLine(const char* line) override;
+    uint32_t GetAxisCount() override;
+    char GetAxisLetter(uint8_t axis) override;
+    int32_t GetAxisScaler(uint8_t axis) override;
+    uint32_t GetAxisMaxFeedX100(uint8_t axis) override;
+    uint32_t FeedToUnitsX100(uint8_t axis, uint32_t mm_per_min) override;
+    bool IsHomingEnabled() override;
+    bool IsSingleAxisHoming() override;
+    Homed GetHomed(uint8_t axis) override;
+    bool IsSpindleRunning() override;
+    uint32_t GetSpindleRpm() override;
+    int32_t GetAuxOutputCount() override;
+    bool Jog(uint8_t axis, int32_t distance, uint32_t feed_x100) override;
+    bool JogToMachineZero(uint8_t axis, uint32_t feed_x100) override;
+    LineResult GetLineResult() override;
+
+  private:
+    // ID of the last line queued by the panel(GrblComm::GetCmdResult())
+    uint32_t last_id = 0u;
+    bool have_id = false;
+
+    // *************************************************************************
+    // ***   Private: StoreId   ************************************************
+    // *************************************************************************
+    void StoreId(uint32_t id);
 };
 
 #endif

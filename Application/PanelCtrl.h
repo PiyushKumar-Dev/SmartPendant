@@ -12,8 +12,14 @@
 //  Pure logic, no RTOS: PanelLink calls Run() every PERIOD_MS with its
 //  snapshot, and PanelCtrl acts through IPanelMachine. Host tests run it
 //  against a simulated controller(Tests/host/panel_ctrl.cpp). The behaviour is
-//  docs/MODES.md; M5 covers the non-motion part: Reset, Feed Hold, Cycle
-//  Start, Optional Stop, Block Delete, Single Block, coolant and overrides.
+//  docs/MODES.md: Reset, Feed Hold, Cycle Start, Optional Stop, Block Delete,
+//  Single Block, coolant and overrides(M5); Jog, MPG, ZRN, Home, Manual
+//  Rapid and the aux outputs Lube and Tool Declamp(M6).
+//
+//  Line commands($J, $H, M64/M65, $B) go one at a time: the next one only
+//  after the controller answered the last(GetLineResult()). Jog keeps at most
+//  two short segments queued in the controller, so a lost jog cancel(0x85)
+//  lets the axis run on by two segments at most.
 //
 //  Frame trust(PROTOCOL.md 6.3): stopping actions(Reset, Feed Hold) use the
 //  newest frame, everything that starts something uses the confirmed view.
@@ -56,6 +62,36 @@ class PanelCtrl
     static constexpr int32_t OVERRIDE_COARSE = 10;
     // Longest message, without the terminator(fits the status box line)
     static constexpr uint32_t MSG_LEN = 22u;
+    // Jog segment: this long at the jog feed; at most two are queued
+    static constexpr uint32_t SEG_MS = 60u;
+    // MPG: counts per second the wheel can make(10 turns/s at x4 decoding of
+    // 100 PPR) plus time slack for frame jitter; a larger difference is
+    // discarded(PROTOCOL.md 6.3)
+    static constexpr uint32_t MPG_MAX_COUNTS_PER_S = 4000u;
+    static constexpr uint32_t MPG_SLACK_MS = 20u;
+    // MPG: detents waiting to be sent are limited to this much travel at the
+    // MPG feed; more are dropped, so the axis stops soon after the wheel
+    static constexpr uint32_t MPG_LAG_MS = 200u;
+    // No answer to a line for this long: taken as failed. A motion line is
+    // cancelled instead and still waited for($H is answered after homing).
+    static constexpr uint32_t LINE_TIMEOUT_MS = 2000u;
+    // Jog cancel sent again this many times while the controller stays in JOG
+    static constexpr uint32_t CANCEL_TRIES = 20u;
+    // Full status report(for H:) asked at most this often
+    static constexpr uint32_t HOMED_REQUEST_MS = 1000u;
+    // A refused press is explained this long
+    static constexpr uint32_t EVENT_MS = 2000u;
+
+    // Settings(MODES.md section 7; read from NVM by the caller, M7)
+    struct Config
+    {
+      uint32_t jog_feed = 1000u;          // mm/min(degree/min rotary)
+      uint32_t zrn_feed = 1000u;          // mm/min(degree/min rotary)
+      uint32_t counts_per_detent = 4u;    // MPG
+      int32_t lube_port = 0;              // aux output, -1: disabled
+      int32_t declamp_port = 1;           // aux output, -1: disabled
+      uint32_t declamp_delay_ms = 5000u;  // spindle off this long before declamp
+    };
 
     // Mode selector positions(MODES.md section 3)
     enum Mode : uint8_t
@@ -74,6 +110,11 @@ class PanelCtrl
     void Init(void);
 
     // *************************************************************************
+    // ***   Public: SetConfig - settings, kept by Init()   ********************
+    // *************************************************************************
+    void SetConfig(const Config& c);
+
+    // *************************************************************************
     // ***   Public: Run - one cycle   *****************************************
     // *************************************************************************
     void Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t now_ms);
@@ -82,6 +123,11 @@ class PanelCtrl
     // ***   Public: GetMessage - for the operator, nullptr if none   *********
     // *************************************************************************
     inline const char* GetMessage(void) const {return (msg[0] != '\0') ? msg : nullptr;}
+
+    // *************************************************************************
+    // ***   Public: GetMpgDiscarded - implausible wheel differences   ********
+    // *************************************************************************
+    inline uint32_t GetMpgDiscarded(void) const {return mpg_discarded;}
 
   private:
     // A switch the controller should follow(toggles, coolant)
@@ -107,6 +153,43 @@ class PanelCtrl
       uint32_t sent_cnt; // override report count when sent
     };
 
+    // What the panel is doing with the axes
+    enum Motion : uint8_t
+    {
+      MOTION_NONE = 0u,
+      MOTION_JOG,
+      MOTION_MPG,
+      MOTION_ZRN,
+      MOTION_HOME
+    };
+
+    // What the line in flight is for
+    enum LineUse : uint8_t
+    {
+      LINE_NONE = 0u,
+      LINE_MOTION,
+      LINE_AUX,
+      LINE_OTHER
+    };
+
+    // Aux outputs
+    enum AuxIdx : uint8_t
+    {
+      AUX_LUBE = 0u,
+      AUX_DECLAMP,
+      AUX_CNT
+    };
+
+    // One aux output
+    struct Aux
+    {
+      bool latch;        // pressed, and held since
+      bool want;         // output should be on
+      bool on;           // M64 sent and no M65 accepted since: may be on
+    };
+
+    Config cfg = {};
+
     // Link generation the baselines belong to, 0: none yet
     uint32_t generation = 0u;
     // Press counters already acted on: newest frame and confirmed view
@@ -123,13 +206,68 @@ class PanelCtrl
     Override spindle = {};
     Override rapid = {};
 
+    // Motion
+    Motion motion = MOTION_NONE;
+    uint8_t motion_axis = 0u;
+    int32_t jog_dir = 0;
+    // Jog + and Jog - pressed and held since(a start needs a new press)
+    bool jog_latch[2u] = {false, false};
+    // Estimated time the queued motion ends(jog segments, MPG moves), and
+    // the time of the motion line in flight, added when it is answered
+    uint32_t queue_end_ms = 0u;
+    uint32_t line_motion_ms = 0u;
+    // After a stop: no new motion until the controller is out of JOG; the
+    // cancel is repeated while it stays in JOG
+    bool settling = false;
+    uint32_t settle_cnt = 0u;
+    uint32_t cancel_ms = 0u;
+    uint32_t cancel_tries = 0u;
+    // now_ms of the current Run()
+    uint32_t run_ms = 0u;
+    // Status count when the last motion line was answered
+    uint32_t done_cnt = 0u;
+    // Send 0x85 again when the line in flight is answered: it may have
+    // reached the controller after the first one
+    bool cancel_after_ack = false;
+    // Last valid Manual Rapid percentage(rapid selector 1-3)
+    uint32_t manual_rapid_pct = 100u;
+    // Last full status report request(H:)
+    uint32_t homed_req_ms = 0u;
+    bool homed_req_sent = false;
+
+    // Line in flight
+    LineUse line_use = LINE_NONE;
+    uint32_t line_ms = 0u;
+    uint8_t line_aux = 0u;
+    bool line_aux_on = false;
+
+    // MPG: count, frame counter and time of the last frame used
+    int32_t mpg_base = 0;
+    uint32_t mpg_frames = 0u;
+    uint32_t mpg_ms = 0u;
+    // Counts not yet a whole detent, detents not yet sent
+    int32_t mpg_counts = 0;
+    int32_t mpg_pending = 0;
+    uint32_t mpg_discarded = 0u;
+
+    // Confirmed mode and axis selector positions last cycle
+    uint8_t prev_mode = PANEL_SEL_INVALID;
+    uint8_t prev_axis = PANEL_SEL_INVALID;
+
+    // Aux outputs and the declamp spin-down wait
+    Aux aux[AUX_CNT] = {};
+    uint32_t spindle_off_ms = 0u;
+
     // Message for the operator
     char msg[MSG_LEN + 1u] = {0};
+    // Why the last press was refused, shown EVENT_MS
+    char event[MSG_LEN + 1u] = {0};
+    uint32_t event_ms = 0u;
 
     // *************************************************************************
     // ***   Private: Baseline - link came UP   ********************************
     // *************************************************************************
-    void Baseline(const PanelLinkCore::Snapshot& s);
+    void Baseline(const PanelLinkCore::Snapshot& s, uint32_t now_ms);
 
     // *************************************************************************
     // ***   Private: Pressed - press counter advanced since seen[]   *********
@@ -171,6 +309,76 @@ class PanelCtrl
     // ***   Private: Overrides - feed, spindle and rapid   ********************
     // *************************************************************************
     void Overrides(const panel_status_t& c, IPanelMachine& m, uint8_t mode, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: CheckLine - answer to the line in flight   ***************
+    // *************************************************************************
+    void CheckLine(IPanelMachine& m, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: StopMotion - jog cancel if the panel moves an axis   ****
+    // *************************************************************************
+    void StopMotion(IPanelMachine& m);
+
+    // *************************************************************************
+    // ***   Private: AxisOf - axis index of a selector position   ************
+    // *************************************************************************
+    // false and a message for an invalid position or a missing axis
+    bool AxisOf(IPanelMachine& m, uint8_t pos, uint8_t& axis, bool show);
+
+    // *************************************************************************
+    // ***   Private: JogFeed - jog feed of the axis, report units * 100   ****
+    // *************************************************************************
+    uint32_t JogFeed(IPanelMachine& m, uint8_t axis, bool manual_rapid);
+
+    // *************************************************************************
+    // ***   Private: SendMotion - a motion line, true if queued   ************
+    // *************************************************************************
+    bool SendMotion(bool sent, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: Jog - Jog mode   *****************************************
+    // *************************************************************************
+    void Jog(IPanelMachine& m, const panel_status_t& c, bool axis_ok, uint8_t axis, bool can_move, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: Mpg - wheel counts and MPG moves   ***********************
+    // *************************************************************************
+    void Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t mode, bool axis_ok, uint8_t axis,
+             bool can_move, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: Reference - ZRN and Home modes   *************************
+    // *************************************************************************
+    void Reference(IPanelMachine& m, IPanelMachine::State st, uint8_t mode, bool axis_ok, uint8_t axis,
+                   bool pressed, bool blocked, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: AuxOutputs - Lube and Tool Declamp   *********************
+    // *************************************************************************
+    void AuxOutputs(IPanelMachine& m, IPanelMachine::State st, const panel_status_t* c, const bool* pressed,
+                    uint8_t mode, bool stopped, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: AuxRefusal - why an aux output can't be on, or nullptr   *
+    // *************************************************************************
+    const char* AuxRefusal(IPanelMachine& m, IPanelMachine::State st, uint32_t i, uint8_t mode, bool stopped,
+                           uint32_t now_ms, char* tmp, uint32_t tmp_size);
+
+    // *************************************************************************
+    // ***   Private: AuxMessage - an output may be on and shouldn't be   ******
+    // *************************************************************************
+    void AuxMessage(IPanelMachine& m);
+
+    // *************************************************************************
+    // ***   Private: AnyAuxOn - an aux output may be on   *********************
+    // *************************************************************************
+    bool AnyAuxOn(void) const;
+
+    // *************************************************************************
+    // ***   Private: SetEvent - explain a refused press   *********************
+    // *************************************************************************
+    void SetEvent(const char* text, uint32_t now_ms);
 
     // *************************************************************************
     // ***   Private: SetMsg - keep the first(most important) message   *******

@@ -265,6 +265,34 @@ void panel_fields_tests() {
   assert(comm.AreSignalsKnown() && !comm.HasSignal('T'));
   parse("[SIGNALS:RHSE"); // malformed: no closing bracket, still bounded
   assert(comm.HasSignal('E') && comm.HasSignal('R'));
+  // Homed state H:<all>[,<mask>]: unknown until reported
+  assert(comm.GetHomedInfo() == 0u);
+  parse("<Idle|MPos:0.000,0.000,0.000|H:0>");
+  assert(comm.GetHomedInfo() == GrblComm::HOMED_KNOWN);
+  parse("<Idle|MPos:0.000,0.000,0.000|H:1,5|Pn:E>");
+  assert(comm.GetHomedInfo() == (GrblComm::HOMED_KNOWN | GrblComm::HOMED_ALL | GrblComm::HOMED_MASK_VALID | 5u));
+  assert(comm.IsPinActive('E'));
+  parse("<Idle|MPos:0.000,0.000,0.000|H:0,2>");
+  assert(comm.GetHomedInfo() == (GrblComm::HOMED_KNOWN | GrblComm::HOMED_MASK_VALID | 2u));
+  // Mask bits beyond the axes are dropped; a report without H: keeps it
+  parse("<Idle|MPos:0.000,0.000,0.000|H:1,4294967295>");
+  assert(comm.GetHomedInfo() ==
+         (GrblComm::HOMED_KNOWN | GrblComm::HOMED_ALL | GrblComm::HOMED_MASK_VALID | GrblComm::HOMED_AXES));
+  parse("<Idle|MPos:0.000,0.000,0.000>");
+  assert((comm.GetHomedInfo() & GrblComm::HOMED_KNOWN) != 0u);
+  // A controller restart forgets it
+  parse("GrblHAL 1.1f ['$' or '$HELP' for help]");
+  assert(comm.GetHomedInfo() == 0u);
+  // [AUX IO:din,dout,ain,aout] from $I: free digital outputs
+  assert(comm.GetAuxOutputCount() == -1);
+  parse("[AUX IO:4,3,0,0]");
+  assert(comm.GetAuxOutputCount() == 3);
+  parse("[AUX IO:0,0,1,1]");
+  assert(comm.GetAuxOutputCount() == 0);
+  parse("[AUX IO:2,999,0,0]");
+  assert(comm.GetAuxOutputCount() == 255);
+  parse("[AUX IO:7]"); // malformed: no outputs field, count unchanged
+  assert(comm.GetAuxOutputCount() == 255);
   // Status is polled without control only while the panel asks for it
   comm.grbl_mpgMode = false;
   assert(!comm.IsInControl());

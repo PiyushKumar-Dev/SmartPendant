@@ -447,6 +447,25 @@ class GrblComm : public AppTask
     inline void SetPanelPolling(bool on) {panel_polling = on;}
 
     // *************************************************************************
+    // ***   Public: GetHomedInfo - last H: field, HOMED_* bits   **************
+    // *************************************************************************
+    // 0 until an H: field is received(grblHAL reports it after homing, at a
+    // change and in the full report 0x87), and again after a status timeout
+    // or a controller restart. Bit n of HOMED_AXES: axis n homed, only with
+    // HOMED_MASK_VALID($22 bit 1, single axis homing commands).
+    static constexpr uint32_t HOMED_AXES       = 0x0000FFFFu;
+    static constexpr uint32_t HOMED_MASK_VALID = 0x20000000u;
+    static constexpr uint32_t HOMED_ALL        = 0x40000000u;
+    static constexpr uint32_t HOMED_KNOWN      = 0x80000000u;
+    inline uint32_t GetHomedInfo() {return homed_info;}
+
+    // *************************************************************************
+    // ***   Public: GetAuxOutputCount - free digital outputs from $I   *******
+    // *************************************************************************
+    // -1 while [AUX IO:] of $I isn't received
+    inline int32_t GetAuxOutputCount() {return aux_out_cnt;}
+
+    // *************************************************************************
     // ***   Public: GetPinsStr function   *************************************
     // *************************************************************************
     inline const char* const GetPinsStr() {return grbl_pins;}
@@ -641,6 +660,12 @@ class GrblComm : public AppTask
     // ***   Public: IsHomingEnabled function   ********************************
     // *************************************************************************
     inline bool IsHomingEnabled() {return(homing & 0x0001u);}
+
+    // *************************************************************************
+    // ***   Public: IsSingleAxisHomingEnabled function   **********************
+    // *************************************************************************
+    // $22 bit 1: $HX and the like are accepted
+    inline bool IsSingleAxisHomingEnabled() {return(homing & 0x0002u);}
 
     // *************************************************************************
     // ***   Public: GetAxisMachinePosition function   *************************
@@ -1008,12 +1033,12 @@ class GrblComm : public AppTask
     // *************************************************************************
     // ***   Public: Jog   *****************************************************
     // *************************************************************************
-    Result Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is_absolute);
+    Result Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is_absolute, uint32_t* id = nullptr);
 
     // *************************************************************************
     // ***   Public: JogInMachineCoodinates   **********************************
     // *************************************************************************
-    Result JogInMachineCoodinates(uint8_t axis, int32_t distance, uint32_t feed_x100);
+    Result JogInMachineCoodinates(uint8_t axis, int32_t distance, uint32_t feed_x100, uint32_t* id = nullptr);
 
     // *************************************************************************
     // ***   Public: JogMultiple   *********************************************
@@ -1251,6 +1276,10 @@ class GrblComm : public AppTask
     // by another task without a lock(see CLAUDE.md).
     uint32_t  status_cnt = 0u;
     uint32_t  override_cnt = 0u;
+    // Homed state from H:(GetHomedInfo()), one word: written and read whole
+    uint32_t  homed_info = 0u;
+    // Free digital outputs from [AUX IO:], -1: not received
+    int32_t   aux_out_cnt = -1;
 
     // Current tool
     uint32_t  grbl_tool = 0u;

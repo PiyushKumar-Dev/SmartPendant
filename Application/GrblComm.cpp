@@ -100,6 +100,8 @@ Result GrblComm::TimerExpired(uint32_t missed_cnt)
   {
     // Since there no status received, state is Unknown
     grbl_state = UNKNOWN;
+    // The controller may have restarted meanwhile: homed state is asked again
+    homed_info = 0u;
     // Set status_received to request status again
     status_received = true;
   }
@@ -767,7 +769,7 @@ void GrblComm::UpdateStatus()
 // *****************************************************************************
 // ***   Public: Jog   *********************************************************
 // *****************************************************************************
-Result GrblComm::Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is_absolute)
+Result GrblComm::Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is_absolute, uint32_t* id)
 {
   Result result = Result::ERR_BAD_PARAMETER;
 
@@ -796,6 +798,8 @@ Result GrblComm::Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is
 
       // Send message
       result = SendTaskMessage(&msg);
+      // ID of the command, for GetCmdResult()
+      if((id != nullptr) && result.IsGood()) *id = msg.id;
     }
     else
     {
@@ -810,7 +814,7 @@ Result GrblComm::Jog(uint8_t axis, int32_t distance, uint32_t feed_x100, bool is
 // *****************************************************************************
 // ***   Public: JogInMachineCoodinates   **************************************
 // *****************************************************************************
-Result GrblComm::JogInMachineCoodinates(uint8_t axis, int32_t distance, uint32_t feed_x100)
+Result GrblComm::JogInMachineCoodinates(uint8_t axis, int32_t distance, uint32_t feed_x100, uint32_t* id)
 {
   Result result = Result::ERR_BAD_PARAMETER;
 
@@ -836,6 +840,8 @@ Result GrblComm::JogInMachineCoodinates(uint8_t axis, int32_t distance, uint32_t
 
       // Send message
       result = SendTaskMessage(&msg);
+      // ID of the command, for GetCmdResult()
+      if((id != nullptr) && result.IsGood()) *id = msg.id;
     }
     else
     {
@@ -2169,6 +2175,19 @@ void GrblComm::ParseData(void)
         // Control letters from the whole field
         pin_mask = ControlLettersMask(line + 3);
       }
+      // Homed state: "H:<all>" or, with single axis homing commands($22 bit 1),
+      // "H:<all>,<mask>"(grblHAL report.c). Only after homing, at a change and
+      // in the full report(0x87). One word: read by another task.
+      else if(!strncmp(line, "H:", 2))
+      {
+        uint32_t info = HOMED_KNOWN;
+        if(line[2] == '1') info |= HOMED_ALL;
+        if(line[3] == ',')
+        {
+          info |= HOMED_MASK_VALID | (strtoul(line + 4, nullptr, 10) & HOMED_AXES);
+        }
+        homed_info = info;
+      }
       else if(!strncmp(line, "D:", 2))
       {
         grbl_xModeDiameter = line[2] == '1';
@@ -2286,6 +2305,17 @@ void GrblComm::ParseData(void)
       signals_mask = ControlLettersMask(line + 1 + 8);
       signals_known = true;
     }
+    // Free aux ports from "$I": "[AUX IO:<digital in>,<digital out>,<analog in>,
+    // <analog out>]"(grblHAL report.c). No line: the controller has none free.
+    else if(!strncmp(&line[1], "AUX IO:", 7))
+    {
+      const char* out = strchr(line + 1 + 7, ',');
+      if(out != nullptr)
+      {
+        uint32_t cnt = strtoul(out + 1, nullptr, 10);
+        aux_out_cnt = (int32_t)((cnt > 255u) ? 255u : cnt);
+      }
+    }
     else if(!strncmp(&line[1], "AXS:", 4))
     {
       // Move line pointer to number of axis
@@ -2346,6 +2376,7 @@ void GrblComm::ParseData(void)
     // MPG mode is runtime state and cleared by the controller reset
     grbl_mpgMode = false;
     grbl_changed.mpg = true;
+    homed_info = 0u;
   }
   else
   {
