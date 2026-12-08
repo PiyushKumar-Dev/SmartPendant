@@ -23,11 +23,7 @@ Fonts available: `Font_4x6`, `Font_6x8`, `Font_8x8`, `Font_8x12`, `Font_10x18`, 
 
 ## Repository setup (do this first)
 
-`DevCore/` is a **git submodule** (https://github.com/nickshl/DevCore.git) and is **not vendored**. The base framework (`AppTask`, `DisplayDrv`, `SoundDrv`, UI widgets `UiButton`/`String`/`DataWindow`, `RtosTick`, HAL wrappers `StHal*`, display/touch/eeprom drivers, fonts) lives there.
-
-```
-git submodule update --init --recursive     # if cloned without --recurse-submodules
-```
+`DevCore/` is **included as plain files** (copied from https://github.com/nickshl/DevCore.git at `65ccb62`; no submodule). The base framework (`AppTask`, `DisplayDrv`, `SoundDrv`, UI widgets `UiButton`/`String`/`DataWindow`, `RtosTick`, HAL wrappers `StHal*`, display/touch/eeprom drivers, fonts) lives there.
 
 When a symbol isn't found in `Application/`, look in `DevCore/`.
 
@@ -141,9 +137,9 @@ The block comment at the top of `FramedUart.h` is the design summary — read it
   (`tx_channel_t::report_loss`); a real time frame has no response outstanding.
   The byte is **retried rather than dropped** if the receive buffer is full.
 
-### Operator panel link (`Application/PanelLink*`, branch `feature/mcp-panel`)
-**USB is removed on this branch**: PA11/PA12 are USART6(115200, DMA2 Stream1 RX circular / Stream6 TX), the link to the PanelMCU operator panel(`../PanelMCU`, protocol `docs/PROTOCOL.md`). `.ioc` and the generated files describe this - no USB init, no OTG handler. The USB files and `UsbCdcUart` stay on disk, unreferenced(the linker drops them); a stored `TRANSPORT_USB` is plain UART and Settings offers Plain/Framed only. `SEND_DATA_TO_USB` is an `#error`.
-- `PanelProtocol.h` is shared **byte for byte** with `PanelMCU/App/PanelProtocol.h` - edit both, run `../tools/check_shared.sh`.
+### Operator panel link (`Application/PanelLink*`)
+**USB is removed**: PA11/PA12 are USART6(115200, DMA2 Stream1 RX circular / Stream6 TX), the link to the PanelMCU operator panel(`../PanelMCU`, protocol `docs/PROTOCOL.md`). `.ioc` and the generated files describe this - no USB init, no OTG handler. The USB files and `UsbCdcUart` stay on disk, unreferenced(the linker drops them); a stored `TRANSPORT_USB` is plain UART and Settings offers Plain/Framed only. `SEND_DATA_TO_USB` is an `#error`.
+- `PanelProtocol.h` is shared **byte for byte** with `PanelMCU/App/PanelProtocol.h` - edit both, run `tools/check_shared.sh`.
 - `PanelLinkCore` (no RTOS, host-tested by `Tests/host/panel_link.cpp`) has the link state and two views: `latest` for stopping actions, `confirmed`(two consecutive frames agree) for starting actions. `PanelLink` is the 5 ms task around it: heap `StHalUart(huart6)`, snapshot under a mutex(`GetSnapshot()`). Receive only.
 - The status box shows the link state(`panel_str`, top line).
 - `PanelCtrl`(M5, behaviour in `docs/MODES.md`) runs in the `PanelLink` task every 10 ms and talks to the machine only through `IPanelMachine`; `PanelMachine` is the GrblComm adapter(its `static_assert`s keep `IPanelMachine::State` in `GrblComm::state_t` order). Host-tested without GrblComm by `Tests/host/panel_ctrl.cpp`, a simulated grblHAL. Stopping actions use `latest`, starting actions `confirmed`; a starting action needs the press counter to advance, not a held level. Its message replaces `status_str` in the status box(`Application::TimerExpired()`). Cycle Start goes through `Application::PanelCycleStart()`, so on the Program Sender screen it runs the loaded program.
@@ -155,7 +151,7 @@ The block comment at the top of `FramedUart.h` is the design summary — read it
 - Docs of the panel are in `docs/`(PROTOCOL, PINMAP, MODES, TEST_PLAN, BUILD_FLASH, LIMITATIONS, ANALYSIS).
 - The freed USB RAM went to `configTOTAL_HEAP_SIZE`(66208 after M7; Release has 16 bytes free).
 
-### USB link layer (`Application/UsbCdcUart.*`) - not used on `feature/mcp-panel`
+### USB link layer (`Application/UsbCdcUart.*`) - not used (USB removed)
 `UsbCdcUart` is an `IUart` over the CDC port, chosen by `NVM::TRANSPORT` = `TRANSPORT_USB`(reboot only). The block comment at the top of `UsbCdcUart.h` is the design summary. Points worth not re-deriving:
 
 - Created on the heap(`Create()`) only when selected - static RAM is full, and a UART user shouldn't pay for it.

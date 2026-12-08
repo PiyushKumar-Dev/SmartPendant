@@ -1,6 +1,9 @@
 # Text files are stored with LF and checked out with the native line ending
 * text=auto
 
+# Shell scripts run in Linux/WSL: always LF, also in a Windows checkout
+*.sh text eol=lf
+
 # Firmware images: kept byte for byte
 *.hex -text
 *.bin binary

@@ -1,12 +1,12 @@
-# Builds the firmware and publishes a GitHub release whenever a push to main
-# raises the version in Application/Version.h. A push that leaves the version
-# unchanged or lowers it (e.g. a revert) builds nothing.
+# Builds the firmware and publishes a GitHub release when started by hand
+# (Actions -> Release firmware -> Run workflow) and Application/Version.h holds
+# a higher version than the latest release; otherwise it builds nothing.
+# Not automatic: a firmware version is released only after its bench and
+# machine tests (docs/TEST_PLAN.md).
 name: Release firmware
 
 on:
-  push:
-    branches: [main]
-    paths: [Application/Version.h]
+  workflow_dispatch:
 
 permissions:
   contents: write

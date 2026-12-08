@@ -2,7 +2,7 @@
 
 Three programs, all run on a PC from the repository root. They need Python 3,
 a Linux C++17 compiler(`CXX` overrides `/usr/bin/g++`) and, for `run.py`, a git
-checkout with the `DevCore` submodule.
+checkout of this repository.
 
 | command | what it checks | time |
 |---|---|---|

@@ -2,21 +2,22 @@
 
 Firmware for the SmartPendant for grblHAL project.
 
+This version adds a physical operator panel: a second STM32F411 board (PanelMCU) reads 12 buttons, 5 selector switches and a handwheel and sends them over a cable to the pendant (USART6 on PA11/PA12; USB is removed). The panel firmware is in [PanelMCU](https://github.com/PiyushKumar-Dev/PanelMCU). How to build, flash and test: [docs/BUILD_FLASH.md](docs/BUILD_FLASH.md), [docs/TEST_PLAN.md](docs/TEST_PLAN.md); what each control does: [docs/MODES.md](docs/MODES.md); known limits: [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+
+Based on the [SmartPendant](https://github.com/nickshl/SmartPendant) firmware by Nicolai Shlapunov (BSD-3-Clause, see [LICENSE](LICENSE)).
+
 ![Image](https://github.com/Devtronic-US/SmartPendant/raw/main/Media/Devtronic_SmartPendant_Case.png "Devtronic SmartPendant Case")
 
 ## Software
 
-To clone the project:
+To clone the project, with the panel firmware next to it (the scripts in `tools/` expect `../PanelMCU`):
 
 ```
-git clone --recurse-submodules https://github.com/nickshl/SmartPendant.git
+git clone https://github.com/PiyushKumar-Dev/SmartPendant.git
+git clone https://github.com/PiyushKumar-Dev/PanelMCU.git
 ```
 
-`DevCore` is a git submodule. After pulling changes into an existing clone, update it as well:
-
-```
-git submodule update --init --recursive
-```
+`DevCore` (the base framework) is included as plain files, no submodule.
 
 ### Building using the IDE
 
@@ -149,7 +150,7 @@ Schematic vesion 1.3(and later versions, only layout slightly changed):
 
 # Precompiled Firmware
 
-Firmware HEX and BIN files of every version are attached to [Releases](https://github.com/nickshl/SmartPendant/releases). The latest one is always here: [latest release](https://github.com/nickshl/SmartPendant/releases/latest).
+Firmware HEX and BIN files are attached to [Releases](https://github.com/PiyushKumar-Dev/SmartPendant/releases) when a version is released (by hand, after the bench and machine tests). Until then, build the firmware as described in [docs/BUILD_FLASH.md](docs/BUILD_FLASH.md). Firmware from the original SmartPendant releases has no operator panel support.
 
 **Note:** version **0.042.1** changed the way settings are stored in EEPROM. The first start after updating from an older version resets all settings to defaults and shows "Some parameters set to default" - check the settings once after the update. Later updates keep the settings; a new setting starts with its default value and the same message is shown once.
 
@@ -166,7 +167,7 @@ To load new firmware [STM32CubeProgrammer](https://www.st.com/en/development-too
 **Note:** If during update you get an error, you may try to use a different cable, another PC, connect device to the PC via USB hub (that usually helps for some reason) or slightly heat up STM32F411 MCU with a hair dryer.
 This error appears because STM32 bootloader uses internal RC oscillator to measure crystal oscillator frequency. According to Application Note AN2606, external crystal oscillator can be in range 4...26 MHz with 1 MHz step. However higher frequencies have lower error margin which in some cases can cause incorrect frequency detection and errors during bootload process.
 
-**Crash message:** starting from version **0.046.1** the firmware restarts the pendant if it crashes (a hardware watchdog) and shows the "CRASH" message after the restart. Please open an [Issue](https://github.com/nickshl/SmartPendant/issues) and describe what the pendant was doing, so it can be fixed.
+**Crash message:** starting from version **0.046.1** the firmware restarts the pendant if it crashes (a hardware watchdog) and shows the "CRASH" message after the restart. Please open an [Issue](https://github.com/PiyushKumar-Dev/SmartPendant/issues) and describe what the pendant was doing, so it can be fixed.
 
 **Not relevant anymore:** if flashing is successful, but firmware isn't work, check STM32CubeProgrammer log. If it says "sector 0000 does not exist" erasing operation wasn't successful and new firmware "merged"(write operation can only flip bits from 1 to 0) with old one. To fix this issue, press "eraser" button in bottom right corner and click "Ok" button in pop up window. After erasing is finished "Device memory" should show only FFFFFFFF. Flash new firmware after that. 
 

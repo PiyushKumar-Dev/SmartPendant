@@ -36,13 +36,13 @@ Distro notes: systemd is disabled in its `/etc/wsl.conf` (WSL 2.4.13 can't boot 
 From a clean build folder each time (the scripts delete it first):
 
 ```
-# inside WSL, from the workspace root
+# inside WSL, from the SmartPendant folder
 tools/sp_build.sh Debug   build-debug      # cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=../cmake/arm_none_eabi_gcc.cmake -DCMAKE_BUILD_TYPE=Debug .. && ninja
 tools/sp_build.sh Release build-release
 tools/sp_host_tests.sh                     # deletes build/host-tests, then python3 Tests/host/run.py
 ```
 
-From Windows (Git Bash): `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-CNC -u root --exec bash /mnt/d/Desktop/CNC_Nexus_Firmware/tools/sp_build.sh Release build-release`.
+From Windows (Git Bash): `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-CNC -u root --exec bash /mnt/d/Desktop/CNC_Nexus_Firmware/SmartPendant/tools/sp_build.sh Release build-release`.
 
 `build-debug/` and `build-release/` are excluded locally in `SmartPendant/.git/info/exclude` (the repo's `.gitignore` covers only `build`).
 

@@ -3,7 +3,7 @@
 Milestone M7, 2026-12-07. For the person who builds the firmware and puts it on the two boards.
 
 There are two boards, both WeAct BlackPill (STM32F411CEU6):
-- **SmartPendant**: the touchscreen pendant. Branch `feature/mcp-panel`, version `0.046.2-mcp`.
+- **SmartPendant**: the touchscreen pendant. Repository https://github.com/PiyushKumar-Dev/SmartPendant, version `0.046.2-mcp`.
 - **PanelMCU**: the operator panel board behind the buttons and selectors.
 
 Nothing here talks to the grblHAL controller. grblHAL is not changed.
@@ -24,7 +24,7 @@ Linux or WSL (Ubuntu). The versions used for this release are in [BASELINE.md](B
 
 ## 2. Build
 
-From the workspace root (the folder that holds `SmartPendant/`, `PanelMCU/` and `tools/`):
+Clone [PanelMCU](https://github.com/PiyushKumar-Dev/PanelMCU) next to `SmartPendant/` (the scripts look for `../PanelMCU`; set `PANELMCU_DIR` for another folder). Then, inside Linux/WSL, from the `SmartPendant` folder:
 
 ```
 tools/sp_build.sh Release build-release     # SmartPendant
