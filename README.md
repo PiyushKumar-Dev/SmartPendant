@@ -1,188 +1,111 @@
-# SmartPendant
+# CNC Operator Panel for grblHAL
 
-Firmware for the SmartPendant for grblHAL project.
+Smart pendant firmware with a physical machine operator panel: 12 buttons, 5 rotary selectors and a handwheel, for CNC machines that run [grblHAL](https://github.com/grblHAL).
 
-This version adds a physical operator panel: a second STM32F411 board (PanelMCU) reads 12 buttons, 5 selector switches and a handwheel and sends them over a cable to the pendant (USART6 on PA11/PA12; USB is removed). The panel firmware is in [PanelMCU](https://github.com/PiyushKumar-Dev/PanelMCU). How to build, flash and test: [docs/BUILD_FLASH.md](docs/BUILD_FLASH.md), [docs/TEST_PLAN.md](docs/TEST_PLAN.md); what each control does: [docs/MODES.md](docs/MODES.md); known limits: [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+| Version | Code | Bench and machine tests |
+|---|---|---|
+| `0.046.2-mcp` | Complete (milestones M0–M7) | Pending, see [docs/TEST_PLAN.md](docs/TEST_PLAN.md) |
 
-Based on the [SmartPendant](https://github.com/nickshl/SmartPendant) firmware by Nicolai Shlapunov (BSD-3-Clause, see [LICENSE](LICENSE)).
+## How it works
 
-![Image](https://github.com/Devtronic-US/SmartPendant/raw/main/Media/Devtronic_SmartPendant_Case.png "Devtronic SmartPendant Case")
-
-## Software
-
-To clone the project, with the panel firmware next to it (the scripts in `tools/` expect `../PanelMCU`):
-
+```mermaid
+flowchart LR
+    P["Operator panel<br/>12 buttons · 5 selectors · handwheel"] --> M["PanelMCU<br/>STM32F411 BlackPill"]
+    M -- "cable, 115200 baud<br/>panel state at least every 20 ms" --> S["Smart Pendant<br/>STM32F411 + 3.5in touchscreen"]
+    S <--> G["grblHAL controller"]
+    G --> C["CNC machine"]
 ```
-git clone https://github.com/PiyushKumar-Dev/SmartPendant.git
-git clone https://github.com/PiyushKumar-Dev/PanelMCU.git
-```
 
-`DevCore` (the base framework) is included as plain files, no submodule.
-
-### Building using the IDE
-
-Import the project into [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html). Set Build configuration (Release/Debug) and build.
-
-You can then download the firmware with [STM32CubeProg](https://www.st.com/en/development-tools/stm32cubeprog.html).
-
-### Building from the command line
-
-Prerequisites:
-
-* gcc C/C++ compiler (arm-none-eabi-gcc)
-* CMake (version 4.0.0 or newer)
-
-Run CMake:
-
-```
-mkdir build
-cd build
-cmake -DCMAKE_TOOLCHAIN_FILE=./cmake/arm_none_eabi_gcc.cmake -DCMAKE_BUILD_TYPE=Debug ..
-```
-Now you can build the project using `make`.
-
-### Host tests
-
-Parts of the firmware(script interpreter, grblHAL communication, program sender, settings storage) can be built and tested on a PC with Python 3 and a C++17 compiler: `python3 Tests/host/run.py`. See [Tests/host/README.md](Tests/host/README.md) for what each test covers.
-
-## Hardware
-
-### Purchase
-
-Fully assembled custom board is available here (US only): https://devtronic.square.site/
-
-### Using ordered PCB from PCB manufacturer
-
-PCB files available there: [https://github.com/Devtronic-US/SmartPendant](https://github.com/Devtronic-US/SmartPendant/)
-
-### DIY version from off the shelf components
-
-To make this project yourself, you will need three essential parts:
-
-* [WeAct BlackPill F411 25M HSE:](https://s.click.aliexpress.com/e/_DC6TlGd)
-
-* [3.5" Display with touchscreen based on ILI9488 LCD controller and FT6236 touch controller](https://www.aliexpress.us/item/3256804935586911.html)
-
-* [60 mm 6 pin 100 PPR handwheel](https://s.click.aliexpress.com/e/_DCFuJHr)
-
-This handwheel also works with 3.3V. The STM321F411 pins that the handwheel is connected to are 5V tolerant, so it can be powered from 5V.
-Note that pendant itself needs 5v power supply, it won't work with 3v.
-
-### Case
-
-* [3D printed Case](https://github.com/Devtronic-US/SmartPendant/)
-
-## Compatibility
-
-* Controller running latest GrblHAL
-
-* Available UART port, or USB connection to a host program on a PC that speaks GrblHAL protocol(`Transport` setting: `USB`)
-
-* Controller's UART port should be configured in "MPG & DRO mode"
-
-Detailed instructions how to check compatibility are [available here.](https://www.youtube.com/watch?v=ToWwejkP6e4)
-
-## GRBLHAL Configuration recommendations
-
-Consider turning on these options inside GRBLHAL General section:
-
-* Work coordinate offset
-
-* Overrides
-
-* Enable when homing
-
-## Tool change (M6)
-
-A program with `M6` pauses at the tool change, the controller state is `Tool`. Change the tool and press `RUN` on the pendant(or cycle start on the machine) to continue. Jogging isn't possible while a program runs.
-
-* `$341=0` - for tools with repeatable length(e.g. BT30). The controller doesn't move anything. Tool lengths come from the tool table(`G43 H`), the program has to raise Z before `M6` and move back after it, as CAM post-processors normally do.
-
-* `$341=3` - for tools without repeatable length(e.g. R8). Z goes up on `M6`, after cycle start the controller measures the tool on the tool setter(G59.3 position) and returns. X, Y and Z have to be homed. **Homing clears the length reference: the first measurement after homing becomes the reference, not an offset. Measure the tool work Z was set with first**(e.g. an `M6` for it at the start of the program), otherwise Z is wrong for every following tool.
-
-* `$341=1` and `$341=2` aren't recommended: cycle start is blocked until `$TPW` is executed, and the pendant can't send it during a program.
-
-## Debugging
-
-You can uncomment `#define SEND_DATA_TO_USB` line in `Application/GrblComm.h` file, recompile firmware. 
-With that controller mirrors all GRBL communication protocol to USB-based com port.
-
-## Probing
-
-### Center Finder
-
-You can select which axes will be used for searching. Active axes are highlighted in red. For outside center finding 2 additional parameters are available: `DISTANCE` - how far to travel before lowering probe. `CLEARANCE` - lowering depth.
-
-### Edge Finder
-
-Active axes are highlighted in red. You can also select which direction to travel using `+` and `-` fields.
-At the end of the process probe will be positioned at the very edge. `CLEARANCE` controls how far probe will be raised after the process.
-
-`TIP DIAMETER` shows the probe ball diameter used to compensate the measured position. It is changed in Settings -> Probe -> Ball tip.
-
-### Precise measurement
-
-`PRECISE` button on Center Finder and Edge Finder performs 2 measurements with the probe turned 180 deg between them and uses the average, so a bent or misaligned stylus doesn't matter. Default state of the button is set in Settings -> Probe -> Precise by default.
-
-The pendant asks to turn the probe by hand. If the spindle motor is a servo connected to a rotary axis of the controller(it holds the spindle, so the probe can't be turned by hand), set Settings -> Probe -> Spindle axis and Spindle speed: the pendant turns the probe itself and turns it back after the measurement, so the cable doesn't wrap around the spindle. Spindle speed is in degrees per second, -360 to 360: 360 turns the probe in 0.5 s, 180 in 1 s, 90 in 2 s. The sign sets the direction of the first turn.
-
-**Important:** the spindle axis is a setting of the pendant, not of the controller. If the pendant is connected to another machine, or the controller is reconfigured, and that axis is a rotary axis there(a rotary table, for example), precise measurement will turn it. Check Settings -> Probe -> Spindle axis every time the pendant is used with a different machine.
-
-### Tool Offset 
-
-After using first tool, jog over probe and click `measure base` before changing. Change to the next tool and click `measure offset`. After process is completed, new tool offset will be set to match first tool length.
-
-If the controller has a tool table, the tab works with it. The top window shows the selected tool and its offset from the table, the encoder selects the tool, a green border marks the current tool. Click the window to enter the offset by hand.
-- `measure base` - with the probe or any tool which offset is already in the table.
-- `measure offset` - measures the selected tool, writes its offset to the table and makes it current.
-- `SELECT TOOL`(left button) - makes the selected tool current and applies its offset(`M61`), `DESELECT TOOL` - no tool, offset disabled.
-- With ATC the buttons are `CHANGE TOOL` and `UNLOAD TOOL` and the tool is changed(`T M6`), `measure offset` loads the selected tool first.
-
-- `DIAMETER` window(under the buttons) - diameter of the selected tool. Click it to enter the diameter, the pendant writes the radius to the table(`G10 L1 R`). Measuring or entering the offset doesn't change the radius.
-
-A tool with zero offset is never applied. A tool with X or Y offset set in the table can't be selected from the pendant until its offset is measured or entered here, which clears them. The radius doesn't matter.
-
-
-## Schematic
-
-Schematic vesion 1.3(and later versions, only layout slightly changed):
-![Image](https://github.com/Devtronic-US/SmartPendant/raw/main/Media/Schematic_Smart_Pendant_v1_3.png "Devtronic SmartPendant Schematic")
-
-# Precompiled Firmware
-
-Firmware HEX and BIN files are attached to [Releases](https://github.com/PiyushKumar-Dev/SmartPendant/releases) when a version is released (by hand, after the bench and machine tests). Until then, build the firmware as described in [docs/BUILD_FLASH.md](docs/BUILD_FLASH.md). Firmware from the original SmartPendant releases has no operator panel support.
-
-**Note:** version **0.042.1** changed the way settings are stored in EEPROM. The first start after updating from an older version resets all settings to defaults and shows "Some parameters set to default" - check the settings once after the update. Later updates keep the settings; a new setting starts with its default value and the same message is shown once.
-
-To load new firmware [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) is used:
-1) If your device programmed with version **0.027.0** or later, hold top edge (MPG) button. Otherwise (not programmed, update failure, older version) hold BOOT0 button on the back instead.
-2) Connect SmartPendant to PC using USB-C cable (it should be powered only from the USB!) or hit reset button on the back if it already connected and powered.
-3) Couple seconds later release MPG or BOOT0 button. Starting from version **0.046.1** the pendant with MPG button held starts normally, shows "UPDATE - Waiting for new firmware" on a black screen and restarts into bootloader - the button can be released as soon as the message appears. The message stays on the screen until new firmware is loaded.
-4) Open STM32CubeProgrammer. In top right corner choose "USB" from drop down list.
-5) If field "Port" in "USB Configuration" show "No DFU detected" click update button near it.
-6) Click "Connect" button - STM32CubeProgrammer should establish connection and show current device memory content.
-7) Click "Open File" in left to corner, select firmware HEX file, then click "Download" button in top left corner.
-8) When flashing is done, close STM32CubeProgrammer and power cycle the device or short press NRST button on the device to restart it. 
-
-**Note:** If during update you get an error, you may try to use a different cable, another PC, connect device to the PC via USB hub (that usually helps for some reason) or slightly heat up STM32F411 MCU with a hair dryer.
-This error appears because STM32 bootloader uses internal RC oscillator to measure crystal oscillator frequency. According to Application Note AN2606, external crystal oscillator can be in range 4...26 MHz with 1 MHz step. However higher frequencies have lower error margin which in some cases can cause incorrect frequency detection and errors during bootload process.
-
-**Crash message:** starting from version **0.046.1** the firmware restarts the pendant if it crashes (a hardware watchdog) and shows the "CRASH" message after the restart. Please open an [Issue](https://github.com/PiyushKumar-Dev/SmartPendant/issues) and describe what the pendant was doing, so it can be fixed.
-
-**Not relevant anymore:** if flashing is successful, but firmware isn't work, check STM32CubeProgrammer log. If it says "sector 0000 does not exist" erasing operation wasn't successful and new firmware "merged"(write operation can only flip bits from 1 to 0) with old one. To fix this issue, press "eraser" button in bottom right corner and click "Ok" button in pop up window. After erasing is finished "Device memory" should show only FFFFFFFF. Flash new firmware after that. 
-
-Starting from version **0.027.0** if firmware detects that top edge (MPG or KEY on BlackPill) button is pressed, it calibrates internal RC oscillator and makes jump to bootloader, which should mitigate problem described above.
-
-# License
-
-SmartPendant firmware is free software under the **BSD-3-Clause license** - see [LICENSE](LICENSE). The same license covers the [DevCore](https://github.com/nickshl/DevCore) framework it is built on. Third-party components keep their own licenses, included in their folders:
+- **PanelMCU** reads the panel and sends its state over the cable. It never talks to the controller.
+- **The pendant** checks every frame and turns the panel state into grblHAL commands, next to its touchscreen functions (DRO, jogging, probing, tool offsets, program sender).
+- A lost cable, a bad frame or an invalid selector position never starts a movement. Reset and Feed Hold act on the first valid frame.
+
+## Repositories
+
+| Repository | Contents |
+|---|---|
+| **SmartPendant** (this one) | Pendant firmware, documentation, build and test scripts (`tools/`) |
+| [PanelMCU](https://github.com/PiyushKumar-Dev/PanelMCU) | Operator panel firmware for the STM32F411 BlackPill |
+
+The two projects share the cable protocol header `PanelProtocol.h`; `tools/check_shared.sh` checks that both copies are identical.
+
+## Panel controls
+
+| Control | Function |
+|---|---|
+| Mode selector | Mode Cancel, Single Block, Jog, MPG, ZRN (return to machine zero), Home |
+| Axis selector | X, Y, Z, B, C (B and C only if the controller has them) |
+| Feed override selector | 10–160 % |
+| Spindle override selector | 50–125 % |
+| Rapid / MPG step selector | Rapid override 25 / 50 / 100 %; in MPG mode the step 0.001 / 0.01 / 0.1 / 1.0 mm |
+| Handwheel | Moves the selected axis in MPG mode |
+| Jog + / Jog − | Jog the selected axis; Manual Rapid jogs at the rapid rate |
+| Cycle Start, Feed Hold, Reset | Program control; Feed Hold and Reset work in every mode |
+| Optional Stop, Block Delete | Toggle switches |
+| Coolant | Toggle switch, flood coolant |
+| Lube Inch, Tool Declamp | Controller aux outputs; Tool Declamp is refused while the spindle turns |
+| E-stop | Status input only: shown on the pendant, blocks panel motion |
+
+Every mode, button and message is described in [docs/MODES.md](docs/MODES.md).
+
+## Safety
+
+- **Nothing in this system is safety-rated.** The machine's own E-stop circuit must stop the machine by itself; the panel E-stop input is for monitoring only.
+- The panel never bypasses a controller limit, alarm or interlock. It only asks grblHAL to do what grblHAL allows.
+- Test on the bench first, then on the machine at low speed with the E-stop within reach, following [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+- Known limits are listed in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+
+## Getting started
+
+1. **Clone both repositories next to each other:**
+   ```
+   git clone https://github.com/PiyushKumar-Dev/SmartPendant.git
+   git clone https://github.com/PiyushKumar-Dev/PanelMCU.git
+   ```
+2. **Build** (Linux or WSL with `gcc-arm-none-eabi`, CMake 4.0 or newer and Ninja), from the `SmartPendant` folder:
+   ```
+   tools/sp_build.sh Release build-release     # pendant
+   tools/pm_build.sh Release build-release     # panel
+   ```
+3. **Check** before flashing:
+   ```
+   tools/sp_host_tests.sh                      # pendant host tests
+   tools/check_shared.sh                       # protocol header identical in both projects
+   ```
+4. **Flash:** the panel over SWD with an ST-Link, the pendant as described in [docs/BUILD_FLASH.md](docs/BUILD_FLASH.md).
+5. **Test** with [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [BUILD_FLASH.md](docs/BUILD_FLASH.md) | Tools, build, flashing, first start |
+| [TEST_PLAN.md](docs/TEST_PLAN.md) | Step-by-step bench and machine tests |
+| [MODES.md](docs/MODES.md) | What every mode, button and selector does |
+| [LIMITATIONS.md](docs/LIMITATIONS.md) | Known limits and recommended controller settings |
+| [PROTOCOL.md](docs/PROTOCOL.md) | Cable protocol between panel and pendant |
+| [PINMAP.md](docs/PINMAP.md) | Panel wiring to the BlackPill |
+| [ANALYSIS.md](docs/ANALYSIS.md) | Design analysis and decisions |
+| [PENDANT_GUIDE.md](docs/PENDANT_GUIDE.md) | Pendant hardware and touchscreen functions (probing, tool offsets, tool change) |
+
+## Credits
+
+This project is built on the open-source [SmartPendant](https://github.com/nickshl/SmartPendant) firmware. About 90 % of the pendant code, the application and the DevCore framework, comes from the original project. This project adds the operator panel: the cable link, the panel functions, the PanelMCU firmware, their tests and documentation.
+
+| Who | Contribution |
+|---|---|
+| Nicolai Shlapunov ([@nickshl](https://github.com/nickshl)), Devtronic | Original SmartPendant firmware and DevCore framework, pendant hardware |
+| Vlad ([@vladm](https://github.com/vladm)) | Contributor to the original SmartPendant firmware |
+| Torsten Martinsen ([@bullestock](https://github.com/bullestock)) | Contributor to the original SmartPendant firmware |
+| Terje Io | grblHAL, including the data stream the pendant uses |
+| Piyush Kumar ([@PiyushKumar-Dev](https://github.com/PiyushKumar-Dev)) | Operator panel: PanelMCU firmware, panel link and functions, tests, documentation |
+
+## License
+
+The firmware is free software under the **BSD-3-Clause license**, see [LICENSE](LICENSE); the copyright notice of the original project is kept there. The same license covers the [DevCore](DevCore/LICENSE) framework. Third-party components keep their own licenses, included in their folders:
 - STM32 HAL drivers and CMSIS (STMicroelectronics) - BSD-3-Clause
 - STM32 USB Device Library (STMicroelectronics) - ST SLA0044
 - FreeRTOS - MIT
 - FatFs (ChaN) - FatFs license (BSD-style)
 
 The script interpreter (`Application/Little-C.cpp`, `Little-C.h`) is based on the Little C interpreter by Herbert Schildt ("Building Your Own C Interpreter", Dr. Dobb's Journal, August 1989; Osborne/McGraw-Hill books). The original code was published without an open source license, so the parts derived from it are not covered by the BSD-3-Clause license.
-
-# Thanks
-
-Many thanks to Terje who made this project possible by adding another datastream to grblHAL.
