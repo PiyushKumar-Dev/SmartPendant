@@ -14,6 +14,7 @@
 // *****************************************************************************
 #include "PanelLink.h"
 #include "NVM.h"
+#include "InputDrv.h"
 
 #include <new>
 #include <cstdio>
@@ -99,6 +100,8 @@ Result PanelLink::TimerExpired(uint32_t missed_cnt)
   {
     ctrl_ms = now_ms;
     ctrl.Run(core.Get(), machine, now_ms);
+    // The panel handwheel is also the pendant's knob(menus, values)
+    InputDrv::GetInstance().SetKnobCount(ctrl.GetKnobCount());
   }
 
   // Publish

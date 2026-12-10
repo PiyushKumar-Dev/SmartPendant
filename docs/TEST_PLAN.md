@@ -171,6 +171,10 @@ Start with low speeds: Settings → General → "Panel jog feed" 500 mm/min, "Pa
 | 5.12 | Mode Home, axis X, press Jog + | `$HX`: X homes alone. With `$22` bit 1 off the pendant refuses ("1-axis homing off $22"). | ☐ |
 | 5.13 | Mode ZRN, axis X (homed), press Jog +, release | X goes to machine zero and stops there. Press again while moving: stops. An axis not homed: "Axis not referenced". | ☐ |
 | 5.14 | Jog an axis to a soft limit | With `$40=1`: stops at the limit. With `$40=0`: "Error 15: press Reset"; Reset clears it. | ☐ |
+| 5.15 | Mode Jog (not MPG), pendant on the Override screen or a menu, turn the panel wheel | **Nothing moves.** The pendant value or menu row changes, one step per click. Clockwise should increase the value / move down the list as the pendant's own wheel did; **VERIFY** the direction. | ☐ |
+| 5.16 | Open a value box (e.g. Settings → a number), turn the wheel in mode Cancel, then switch to MPG and turn | Cancel: the number changes. MPG: the number doesn't change, the axis jogs. | ☐ |
+| 5.17 | Pendant jog screen, axis X selected, mode Cancel, turn the wheel | **Nothing moves** (the wheel no longer jogs from the screen). | ☐ |
+| 5.18 | Unplug the panel cable, turn the wheel; plug it back | Nothing changes while LOST, no jump in a value after the link is back. | ☐ |
 
 ## 6. Aux outputs and noise (machine)
 

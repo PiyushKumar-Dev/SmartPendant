@@ -40,6 +40,8 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 - **Selector position 1 is "all contacts open"** on every selector: a broken common wire also reads as position 1 (TEST_PLAN Step A checks the common).
 - **Link timeout.** The link is LOST after `Panel timeout` (default 100 ms) without a valid frame; panel motion stops and aux outputs are switched off. Presses and wheel motion during an outage are discarded, and held buttons must be pressed again.
 - **Settings** of the panel (Settings → General) apply within a second, without a reboot.
+- **One handwheel** (MODES.md section 4.7). The panel wheel is the pendant's knob in every valid mode except MPG. **Without the panel UP and enabled the pendant has no knob**: numbers can't be edited in a value box (its touch buttons only pick the scale and Ok/Cancel), menus scroll by touch only. In MPG mode, too, the pendant's values can't be turned. The pendant's own wheel connector (PA15/PB3) is not read.
+- The pendant screens no longer jog with the wheel: on the jog screen use the panel (Jog or MPG mode) or the touch jog buttons; on the rotary table screen radius, Z and arc length are entered as values.
 
 ## 4. Pendant on this branch
 

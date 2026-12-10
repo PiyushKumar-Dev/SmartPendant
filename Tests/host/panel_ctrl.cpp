@@ -1128,6 +1128,72 @@ static void TestMpg(void)
   Section("MPG");
 }
 
+// *****************************************************************************
+// ***   The panel wheel as the pendant's knob   *******************************
+// *****************************************************************************
+static void TestKnob(void)
+{
+  Bench b;
+  // JOG mode: whole detents count, nothing moves
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Run(50u);
+  int32_t k = b.ctrl.GetKnobCount();
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k + 2);
+  CHECK(b.m.lines.empty());
+  // The remainder carries over to the next frame
+  b.Wheel(3);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k + 2);
+  b.Wheel(1);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k + 3);
+  b.Wheel(-12);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  // MPG mode: the wheel jogs and the knob doesn't turn
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_MPG);
+  b.Sel(PANEL_SEL_RAPID_STEP, 1u);
+  b.Run(50u);
+  b.Wheel(8);
+  b.Run(50u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  CHECK(!b.m.lines.empty());
+  // A part detent turned in MPG mode isn't counted after the switch
+  b.Wheel(2);
+  b.Run(20u);
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(20u);
+  b.Wheel(2);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  // Invalid mode selector: no knob
+  b.Sel(PANEL_SEL_MODE, PANEL_SEL_INVALID);
+  b.Run(20u);
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  // Link lost: no knob; a new link with another count doesn't jump
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_CANCEL);
+  b.Run(20u);
+  k = b.ctrl.GetKnobCount();
+  b.s.up = false;
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  b.s.up = true;
+  b.s.generation++;
+  b.s.latest.mpg_count += 4000;
+  b.s.confirmed.mpg_count = b.s.latest.mpg_count;
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k);
+  b.Wheel(4);
+  b.Run(20u);
+  CHECK(b.ctrl.GetKnobCount() == k + 1);
+  Section("Knob");
+}
+
 static void TestZrnHome(void)
 {
   Bench b;
@@ -1900,6 +1966,7 @@ int main(int argc, char** argv)
   TestJog();
   TestJogCancelLost();
   TestMpg();
+  TestKnob();
   TestZrnHome();
   TestAux();
   TestAxisSelector();

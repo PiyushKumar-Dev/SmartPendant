@@ -3,7 +3,7 @@
 Milestone M7, 2026-12-07. For the person who builds the firmware and puts it on the two boards.
 
 There are two boards, both WeAct BlackPill (STM32F411CEU6):
-- **SmartPendant**: the touchscreen pendant. Repository https://github.com/PiyushKumar-Dev/SmartPendant, version `0.046.2-mcp`.
+- **SmartPendant**: the touchscreen pendant. Repository https://github.com/PiyushKumar-Dev/SmartPendant, version `0.046.3-mcp`.
 - **PanelMCU**: the operator panel board behind the buttons and selectors.
 
 Nothing here talks to the grblHAL controller. grblHAL is not changed.

@@ -54,11 +54,8 @@ InputDrv& InputDrv::GetInstance(void)
 // *****************************************************************************
 // ***   Init Input Driver Task   **********************************************
 // *****************************************************************************
-Result InputDrv::InitTask(TIM_HandleTypeDef& htm, uint32_t ch)
+Result InputDrv::InitTask(void)
 {
-  // Save timer handle and channel
-  htim = &htm;
-  channel = ch;
   // Create task
   return AppTask::InitTask();
 }
@@ -68,11 +65,7 @@ Result InputDrv::InitTask(TIM_HandleTypeDef& htm, uint32_t ch)
 // *****************************************************************************
 Result InputDrv::Setup()
 {
-  // Start timer to process encoder
-  if(htim != nullptr)
-  {
-    HAL_TIM_Encoder_Start(htim, channel);
-  }
+  // The encoder timer(TIM2) isn't started: the pendant's handwheel is not used
   // Init ticks variable
   last_wake_ticks = RtosTick::GetTickCount();
   // Always Ok
@@ -452,14 +445,11 @@ bool InputDrv::GetButtonState(ButtonType button, bool& btn_state)
 int32_t InputDrv::GetEncoderState(int32_t& last_enc_val)
 {
   // Get current state - atomic operation, prevent multitasking problems
-  int32_t enc_val = htim->Instance->CNT;
-  // Calculate difference on raw counts using 16-bit unsigned wraparound
-  // subtraction: correct for a counter with 16-bit period and for a 32-bit
-  // counter as well, since the difference between polls is always small.
-  // Divide by 2 after that to convert counts to clicks.
-  int32_t retval = (int32_t)((int16_t)((uint16_t)enc_val - (uint16_t)last_enc_val)) / 2;
-  // Advance saved value only by consumed clicks to keep half-click remainder
-  last_enc_val += retval * 2;
+  int32_t enc_val = knob_count;
+  // Whole clicks already(PanelCtrl keeps the part of a detent). Unsigned
+  // wraparound subtraction, like the tick math.
+  int32_t retval = (int32_t)((uint32_t)enc_val - (uint32_t)last_enc_val);
+  last_enc_val = enc_val;
   // return result
   return retval;
 }

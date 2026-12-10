@@ -161,6 +161,17 @@ Also:
 - Other refusals: "Home: only idle/alarm", "Wait: axis moving" (shown 2 s).
 - Reset stops homing.
 
+### 4.7 The panel handwheel is also the pendant's knob (2026-12-10)
+
+There is one handwheel, on the panel. The pendant's own encoder input (TIM2, PA15/PB3) is no longer read (owner and Bharath K, 2026-12-10).
+
+- **Mode MPG:** the wheel jogs (section 4.4) and nothing else. Values and menus on the pendant don't change.
+- **Any other valid mode** (Cancel, Single Block, Jog, ZRN, Home): the wheel is the pendant's knob — it changes values, scrolls menus and lists, and edits a number in a value box, as the pendant's own wheel did. It moves nothing.
+- **Mode selector invalid, link not UP, panel disabled:** the wheel does nothing. An invalid selector could be MPG, so the knob never turns with it.
+- One knob click = one detent (`MPG counts/detent`, default 4). A part of a detent is kept while the wheel stays the knob, and dropped at a switch to MPG or an invalid selector; at a new link (resync) the wheel count is taken as the new base, so nothing jumps.
+- **The wheel never jogs from a pendant screen.** The jog screen's wheel jog of the selected axis was removed; the wheel still changes the spindle speed there when the spindle window is selected. On the rotary table screen the wheel changes only center X and Y; radius, Z and arc length (each moves the machine at once) are entered with a touch on the value.
+- The knob counts in PanelCtrl (`GetKnobCount()`); PanelLink hands it to `InputDrv::SetKnobCount()` after each cycle, and InputDrv reports the clicks to the screens as before.
+
 ---
 
 ## 5. Buttons and switches in every mode

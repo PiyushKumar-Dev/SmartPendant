@@ -137,7 +137,7 @@ extern "C" void AppMain(void)
   // Init sound task
   SoundDrv::GetInstance().InitTask(buzzer_pwm);
   // Init input task
-  InputDrv::GetInstance().InitTask(htim2, TIM_CHANNEL_1);
+  InputDrv::GetInstance().InitTask();
   // Check Startup conditions. Update needs the application for the message.
   if(btn_lu.IsLow() && (update_request == false))
   {

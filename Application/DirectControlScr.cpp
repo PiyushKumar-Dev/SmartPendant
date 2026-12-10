@@ -651,21 +651,16 @@ Result DirectControlScr::ProcessEncoderCallback(DirectControlScr* obj_ptr, void*
     // Cast pointer itself to integer value
     int32_t enc_val = (int32_t)ptr;
 
-    // Save jogging value to send it later
-    if(ths.axis < GrblComm::AXIS_CNT)
+    // The handwheel never jogs an axis from this screen. There is one
+    // handwheel, on the panel: it jogs only in the panel's MPG mode(PanelCtrl)
+    // and is the pendant's knob in the other modes(docs/MODES.md 4.7), so a
+    // jog from here would be a second motion path for the same wheel.
+    // Spindle speed can be changed by the encoder only if spindle data
+    // window is explicitly selected, otherwise wheel rotation right after
+    // the screen is shown(no axis selected yet) would change spindle speed.
+    if(ths.spindle_dw.IsSelected())
     {
-      ths.axis_jog_val[ths.axis] += enc_val;
-    }
-    else if(ths.spindle_dw.IsSelected())
-    {
-      // Spindle speed can be changed by the encoder only if spindle data
-      // window is explicitly selected, otherwise wheel rotation right after
-      // the screen is shown(no axis selected yet) would change spindle speed.
       ths.spindle_jog_val += enc_val;
-    }
-    else
-    {
-      ; // Neither axis nor spindle selected - ignore encoder input
     }
 
     // Set ok result

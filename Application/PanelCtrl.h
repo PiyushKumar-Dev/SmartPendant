@@ -143,6 +143,15 @@ class PanelCtrl
     inline uint32_t GetMpgDiscarded(void) const {return mpg_discarded;}
 
     // *************************************************************************
+    // ***   Public: GetKnobCount - the handwheel as the pendant's knob   ******
+    // *************************************************************************
+    // * Cumulative, wrapping count of whole detents turned while the link is UP
+    // * and the Mode selector is valid and not MPG; for InputDrv::SetKnobCount().
+    // * The panel handwheel is the only one: in MPG mode it jogs and the knob
+    // * stands still, in every other mode it is the knob and moves nothing.
+    inline int32_t GetKnobCount(void) const {return knob_count;}
+
+    // *************************************************************************
     // ***   Public: ModeText - mode, axis and MPG step for the status box   ***
     // *************************************************************************
     // From the confirmed selectors, e.g. "JOG X", "MPG Z x100", "MODE ?".
@@ -272,6 +281,9 @@ class PanelCtrl
     int32_t mpg_counts = 0;
     int32_t mpg_pending = 0;
     uint32_t mpg_discarded = 0u;
+    // Knob: counts not yet a whole detent, cumulative detents
+    int32_t knob_counts = 0;
+    int32_t knob_count = 0;
 
     // Confirmed mode and axis selector positions last cycle
     uint8_t prev_mode = PANEL_SEL_INVALID;
@@ -371,10 +383,11 @@ class PanelCtrl
     void Jog(IPanelMachine& m, const panel_status_t& c, bool axis_ok, uint8_t axis, bool can_move, uint32_t now_ms);
 
     // *************************************************************************
-    // ***   Private: Mpg - wheel counts and MPG moves   ***********************
+    // ***   Private: Mpg - wheel counts, MPG moves and the knob   *************
     // *************************************************************************
+    // * knob: the wheel is the pendant's knob this cycle(valid mode, not MPG)
     void Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t mode, bool axis_ok, uint8_t axis,
-             bool can_move, uint32_t now_ms);
+             bool can_move, bool knob, uint32_t now_ms);
 
     // *************************************************************************
     // ***   Private: Reference - ZRN and Home modes   *************************

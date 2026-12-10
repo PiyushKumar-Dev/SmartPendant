@@ -482,23 +482,12 @@ Result RotaryTableScr::ProcessEncoderCallback(RotaryTableScr* obj_ptr, void* ptr
         // Update center Y coordinate
         ths.center_y += enc_val * ths.scale;
       }
-      else if(ths.focus == FOCUS_RADIUS)
-      {
-        // Update center Y coordinate
-        ths.radius_change += enc_val * ths.scale;
-      }
-      else if(ths.focus == FOCUS_Z_AXIS)
-      {
-        // Set new z number
-        ths.z_val += enc_val * ths.scale;
-      }
-      else if(ths.focus == FOCUS_ARC_LENGTH)
-      {
-        // Set new arc length number
-        ths.arc_length += enc_val * ths.scale;
-      }
       else
       {
+        // Radius, Z and arc length move the machine at once(TimerExpired()),
+        // so the handwheel doesn't change them: it is the panel's, it jogs only
+        // in the panel's MPG mode and is the pendant's knob in the other modes
+        // (docs/MODES.md 4.7). Enter them with a value box instead.
         ; // Do nothing - MISRA rule
       }
     }

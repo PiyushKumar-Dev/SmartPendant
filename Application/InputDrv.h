@@ -98,7 +98,9 @@ class InputDrv : public AppTask
     // *************************************************************************
     // ***   Public: Init Input Driver Task   **********************************
     // *************************************************************************
-    Result InitTask(TIM_HandleTypeDef& htm, uint32_t ch);
+    // * The pendant's own handwheel isn't read(one handwheel, on the panel):
+    // * the encoder clicks come from SetKnobCount().
+    Result InitTask(void);
 
     // *************************************************************************
     // ***   Input Driver Setup   **********************************************
@@ -163,15 +165,24 @@ class InputDrv : public AppTask
     // *************************************************************************
     uint32_t GetEncoderSpeed() {return enc_speed;}
 
+    // *************************************************************************
+    // ***   Public: SetKnobCount - clicks of the panel handwheel as a knob   **
+    // *************************************************************************
+    // * Cumulative, wrapping count of whole detents(PanelCtrl::GetKnobCount()),
+    // * set by the PanelLink task. It counts only while the panel Mode selector
+    // * isn't MPG, so the knob never moves the machine and MPG jog never
+    // * changes a value on the screen.
+    inline void SetKnobCount(int32_t cnt) {knob_count = cnt;}
+
   private:
     // How many cycles button must change state before state will be changed in
     // result returned by GetButtonState() function. For reduce debouncing
     const static uint32_t BUTTON_READ_DELAY = 8u;
 
-    // Handle to timer used for process encoders input
-    TIM_HandleTypeDef* htim = nullptr;
-    // Channel that used
-    uint32_t channel = 0u;
+    // Knob clicks from the panel handwheel. Written by the PanelLink task and
+    // read by this one without a lock: an aligned 32-bit word loads and stores
+    // atomically on this core.
+    volatile int32_t knob_count = 0;
 
     // Button handlers
     CallbackListEntry* btn_callback_list = nullptr;

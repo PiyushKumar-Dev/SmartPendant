@@ -32,6 +32,8 @@ Pin numbers are for the UFQFPN48 package of the STM32F411CEU6 (both boards). Pin
   - or USB DFU through the ROM bootloader, **with the panel cable unplugged**. The ROM bootloader doesn't depend on the application, so DFU still works (F16 corrected; bench test in TEST_PLAN).
 - Details in BUILD_FLASH (M7).
 
+**Handwheel.** The pendant's encoder input (TIM2 CH1/CH2 on PA15/PB3) is no longer read (2026-12-10, one handwheel: MODES.md section 4.7). Leave it unconnected; the pins stay configured as in `.ioc`.
+
 **Wiring:**
 
 | Panel | Pendant |

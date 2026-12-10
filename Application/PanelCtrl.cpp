@@ -136,10 +136,12 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
 
   // Mode: invalid is Mode Cancel(MODES.md section 3)
   uint8_t mode = panel_sel_check(PANEL_SEL_MODE, conf.sel[PANEL_SEL_MODE]);
+  bool mode_ok = true;
   if((mode == PANEL_SEL_INVALID) || (mode > MODE_HOME))
   {
     SetMsg("Mode selector invalid");
     mode = MODE_CANCEL;
+    mode_ok = false;
   }
   // A mode or axis change(to or from invalid too) stops motion and makes
   // held buttons need a new press
@@ -227,7 +229,9 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
   {
     Jog(m, conf, axis_ok, axis, can_move, now_ms);
   }
-  Mpg(s, m, mode, axis_ok, axis, can_move, now_ms);
+  // The wheel is the knob only with a valid mode other than MPG: with an
+  // invalid selector it could be MPG, and the knob must never turn with a jog
+  Mpg(s, m, mode, axis_ok, axis, can_move, mode_ok && (mode != MODE_MPG), now_ms);
   Reference(m, st, mode, axis_ok, axis, pressed[PANEL_BTN_JOG_PLUS] || pressed[PANEL_BTN_JOG_MINUS],
             input_fault || estop, now_ms);
 
@@ -296,6 +300,7 @@ void PanelCtrl::Baseline(const PanelLinkCore::Snapshot& s, uint32_t now_ms)
   mpg_ms = now_ms;
   mpg_counts = 0;
   mpg_pending = 0;
+  knob_counts = 0;
   prev_mode = s.confirmed.sel[PANEL_SEL_MODE];
   prev_axis = s.confirmed.sel[PANEL_SEL_AXIS];
   // The spin-down wait starts over: nothing is known about the time before
@@ -525,8 +530,9 @@ void PanelCtrl::Jog(IPanelMachine& m, const panel_status_t& c, bool axis_ok, uin
 // ***   Private: Mpg   ********************************************************
 // *****************************************************************************
 void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t mode, bool axis_ok, uint8_t axis,
-                    bool can_move, uint32_t now_ms)
+                    bool can_move, bool knob, uint32_t now_ms)
 {
+  int32_t cpd = (int32_t)cfg.counts_per_detent;
   uint8_t step_pos = panel_sel_check(PANEL_SEL_RAPID_STEP, s.confirmed.sel[PANEL_SEL_RAPID_STEP]);
   bool use = (mode == MODE_MPG) && axis_ok && (step_pos != PANEL_SEL_INVALID) && can_move &&
              (((motion == MOTION_NONE) && (!settling)) || ((motion == MOTION_MPG) && (motion_axis == axis)));
@@ -550,6 +556,20 @@ void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t 
     mpg_ms = now_ms;
     mpg_frames = s.status_frames;
     if(use) mpg_counts += delta;
+    if(knob) knob_counts += delta;
+  }
+  // Knob: whole detents only, the rest waits for the next frame. Counts are
+  // dropped while the wheel isn't the knob, so switching from MPG mode doesn't
+  // replay the jog on the screen.
+  if(knob)
+  {
+    int32_t det = knob_counts / cpd;
+    knob_counts -= det * cpd;
+    knob_count = (int32_t)((uint32_t)knob_count + (uint32_t)det);
+  }
+  else
+  {
+    knob_counts = 0;
   }
   // Counts are dropped, not kept, while they can't be used. A move already
   // queued is cancelled(control lost, step selector invalid), like a jog.
@@ -561,7 +581,6 @@ void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t 
     return;
   }
 
-  int32_t cpd = (int32_t)cfg.counts_per_detent;
   int32_t det = mpg_counts / cpd;
   mpg_counts -= det * cpd;
   mpg_pending += det;
