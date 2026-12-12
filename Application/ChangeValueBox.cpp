@@ -78,8 +78,11 @@ Result ChangeValueBox::Setup(const char* title, const char* units, int32_t val, 
   // Set corresponded button pressed
   scale_btn[point_pos].SetPressed(true);
 
+  // Step buttons under the scale buttons
+  PlaceStepButtons(scale_btn[0u].GetEndY() + BORDER_W*2);
+
   // Set box parameters
-  box.SetParams(0, 0, width, scale_btn[0u].GetEndY() + BORDER_W*2, COLOR_BLACK, true);
+  box.SetParams(0, 0, width, dec_btn.GetEndY() + BORDER_W*2, COLOR_BLACK, true);
   box.SetBorderWidth(BORDER_W);
   box.SetColor(COLOR_YELLOW);
   box.SetBackgroundColor(COLOR_BLACK);
@@ -134,8 +137,11 @@ Result ChangeValueBox::Setup(const char* title, const char* const* itms, int32_t
       scale_btn[i].Hide();
     }
 
+    // Step buttons move up under the value(they step one item: scale is 1)
+    PlaceStepButtons(value_dw.GetEndY() + BORDER_W*2);
+
     // Set box parameters to make it smaller
-    box.SetParams(0, 0, box.GetWidth(), value_dw.GetEndY() + BORDER_W*2, COLOR_BLACK, true);
+    box.SetParams(0, 0, box.GetWidth(), dec_btn.GetEndY() + BORDER_W*2, COLOR_BLACK, true);
     box.SetBorderWidth(BORDER_W);
     box.SetColor(COLOR_YELLOW);
 
@@ -226,13 +232,7 @@ Result ChangeValueBox::ProcessEncoderCallback(ChangeValueBox* obj_ptr, void* ptr
     // Process it
     if(enc_val != 0)
     {
-      // Calculate & set new value number
-      ths.value_dw.SetNumber(ths.value_dw.GetNumber() + enc_val * ths.scale);
-      // If it enum list - set string according to value
-      if(ths.items != nullptr)
-      {
-        ths.value_dw.SetString(&ths.items[ths.value_dw.GetNumber()][0]);
-      }
+      ths.StepValue(enc_val);
     }
     // Set ok result
     result = Result::RESULT_OK;
@@ -279,6 +279,15 @@ Result ChangeValueBox::ProcessButtonCallback(ChangeValueBox* obj_ptr, void* ptr)
       {
         ; // Do nothing - MISRA rule
       }
+    }
+    // Process step buttons
+    else if(ptr == &ths.dec_btn)
+    {
+      ths.StepValue(-1);
+    }
+    else if(ptr == &ths.inc_btn)
+    {
+      ths.StepValue(1);
     }
     // Process scale buttons
     else if(ptr == &ths.scale_btn[0])
@@ -337,6 +346,41 @@ Result ChangeValueBox::ProcessButtonCallback(ChangeValueBox* obj_ptr, void* ptr)
 
   // Return result
   return result;
+}
+
+// *****************************************************************************
+// ***   Private: StepValue function   *****************************************
+// *****************************************************************************
+void ChangeValueBox::StepValue(int32_t steps)
+{
+  // Calculate & set new value number(DataWindow clamps it to the limits)
+  value_dw.SetNumber(value_dw.GetNumber() + steps * scale);
+  // If it enum list - set string according to value
+  if(items != nullptr)
+  {
+    value_dw.SetString(&items[value_dw.GetNumber()][0]);
+  }
+}
+
+// *****************************************************************************
+// ***   Private: PlaceStepButtons function   **********************************
+// *****************************************************************************
+void ChangeValueBox::PlaceStepButtons(int32_t y)
+{
+  // Two buttons across the value window width
+  int32_t w = (value_dw.GetWidth() - BORDER_W) / 2;
+  int32_t h = Font_8x12::GetInstance().GetCharH() * 4;
+  // Decrement button on the left, increment on the right
+  dec_btn.SetParams("-", value_dw.GetStartX(), y, w, h, true);
+  inc_btn.SetParams("+", value_dw.GetStartX() + w + BORDER_W, y, w, h, true);
+  dec_btn.SetScale(3u);
+  inc_btn.SetScale(3u);
+  dec_btn.SetCallback(AppTask::GetCurrent(), reinterpret_cast<CallbackPtr>(ProcessButtonCallback), this);
+  inc_btn.SetCallback(AppTask::GetCurrent(), reinterpret_cast<CallbackPtr>(ProcessButtonCallback), this);
+  dec_btn.SetList(list);
+  inc_btn.SetList(list);
+  dec_btn.Show(1u);
+  inc_btn.Show(1u);
 }
 
 // *****************************************************************************

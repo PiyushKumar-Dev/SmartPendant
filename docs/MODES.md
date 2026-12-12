@@ -178,6 +178,8 @@ Hand-over rules (PanelCtrl):
 - A screen takes only the clicks turned while they were passed to it; clicks pending when they stop being passed are dropped.
 - One click = one detent (`MPG counts/detent`, default 4). A part of a detent is kept while the wheel keeps its job and dropped when the job changes; at a new link (resync) the wheel count is the new base, so nothing jumps.
 
+Without the panel a value box still works by touch: its **−** / **+** buttons step the value by the chosen scale (a list by one item), the same as one knob click.
+
 Code: PanelCtrl counts knob detents (`GetKnobCount()`) and passed detents (`GetWheelMotionCount()`, `IsWheelPassed()`); the screen's claim comes in through `SetScreenClaim()`. PanelLink moves them between PanelCtrl and InputDrv (`ClaimWheel()`, `SetKnobCount()`, `SetWheelMotion()`); knob clicks reach the screens through the encoder callbacks, passed clicks only through `GetWheelMotion()` in the claiming screen's timer.
 
 ---

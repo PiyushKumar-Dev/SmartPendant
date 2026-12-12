@@ -27,7 +27,7 @@
 // *****************************************************************************
 static constexpr uint8_t VERSION_MAJOR = 0u;
 static constexpr uint16_t VERSION_MINOR = 46u;
-static constexpr uint8_t VERSION_BUILD = 4u;
+static constexpr uint8_t VERSION_BUILD = 5u;
 // Variant: the operator panel build(branch feature/mcp-panel, USB removed)
 #define VERSION_SUFFIX "-mcp"
 

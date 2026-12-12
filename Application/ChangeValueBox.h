@@ -137,6 +137,12 @@ class ChangeValueBox
     // Scale options(string)
     char scale_str[NumberOf(scale_btn)][16u] = {"", "", ""};
 
+    // Touch buttons to step the value down and up by the scale: without the
+    // panel there is no wheel(docs/MODES.md 4.7), so a value must be editable
+    // by touch alone
+    UiButton dec_btn;
+    UiButton inc_btn;
+
     // Soft Buttons
     UiButton left_btn;
     UiButton right_btn;
@@ -158,6 +164,16 @@ class ChangeValueBox
     // ***   Private: ProcessButtonCallback function   *************************
     // *************************************************************************
     static Result ProcessButtonCallback(ChangeValueBox* obj_ptr, void* ptr);
+
+    // *************************************************************************
+    // ***   Private: StepValue function   *************************************
+    // *************************************************************************
+    void StepValue(int32_t steps);
+
+    // *************************************************************************
+    // ***   Private: PlaceStepButtons function   ******************************
+    // *************************************************************************
+    void PlaceStepButtons(int32_t y);
 
     // *************************************************************************
     // ***   Private: Update function   ****************************************
