@@ -173,7 +173,9 @@ Start with low speeds: Settings → General → "Panel jog feed" 500 mm/min, "Pa
 | 5.14 | Jog an axis to a soft limit | With `$40=1`: stops at the limit. With `$40=0`: "Error 15: press Reset"; Reset clears it. | ☐ |
 | 5.15 | Mode Jog (not MPG), pendant on the Override screen or a menu, turn the panel wheel | **Nothing moves.** The pendant value or menu row changes, one step per click. Clockwise should increase the value / move down the list as the pendant's own wheel did; **VERIFY** the direction. | ☐ |
 | 5.16 | Open a value box (e.g. Settings → a number), turn the wheel in mode Cancel, then switch to MPG and turn | Cancel: the number changes. MPG: the number doesn't change, the axis jogs. | ☐ |
-| 5.17 | Pendant jog screen, axis X selected, mode Cancel, turn the wheel | **Nothing moves** (the wheel no longer jogs from the screen). | ☐ |
+| 5.17 | Pendant jog screen, axis X selected, mode Cancel, turn the wheel | **Nothing moves.** Then mode MPG: status box `MPG SCREEN`, X jogs with the wheel as with the pendant's old wheel (faster turning = faster feed; on a lathe clockwise moves X toward the work). Unpick X on the screen: status box back to `MPG <panel axis>`, the panel axis jogs. | ☐ |
+| 5.19 | Mode MPG, jog screen with X picked, spin the wheel, then while X still moves: unpick X / turn the Mode selector / press Feed Hold | X stops each time (jog cancel); the panel's own MPG starts only after the machine has stopped. | ☐ |
+| 5.20 | Rotary table screen, mode MPG: focus Z, then Radius, then Arc length, turn the wheel a few clicks each | Z jogs; the tool moves to the new radius; the tool moves along the arc. Focus Center X: the wheel jogs the panel's axis (mode MPG) / changes center X (other modes). | ☐ |
 | 5.18 | Unplug the panel cable, turn the wheel; plug it back | Nothing changes while LOST, no jump in a value after the link is back. | ☐ |
 
 ## 6. Aux outputs and noise (machine)

@@ -4,7 +4,7 @@ Smart pendant firmware with a physical machine operator panel: 12 buttons, 5 rot
 
 | Version | Code | Bench and machine tests |
 |---|---|---|
-| `0.046.3-mcp` | Complete (milestones M0–M7) | Pending, see [docs/TEST_PLAN.md](docs/TEST_PLAN.md) |
+| `0.046.4-mcp` | Complete (milestones M0–M7) | Pending, see [docs/TEST_PLAN.md](docs/TEST_PLAN.md) |
 
 ## How it works
 

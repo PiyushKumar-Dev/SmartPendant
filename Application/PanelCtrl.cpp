@@ -65,6 +65,9 @@ void PanelCtrl::Run(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint32_t
   if(!up)
   {
     StopMotion(m);
+    // A pendant screen moving an axis with the wheel stops too
+    if(passing) CancelWheel(m, now_ms);
+    passing = false;
     if(!cfg.enabled) rebaseline = true;
     else if(s.version_mismatch) SetMsg("Panel version mismatch");
     else if(s.seen) SetMsg("Panel link lost");
@@ -301,6 +304,7 @@ void PanelCtrl::Baseline(const PanelLinkCore::Snapshot& s, uint32_t now_ms)
   mpg_counts = 0;
   mpg_pending = 0;
   knob_counts = 0;
+  wheel_counts = 0;
   prev_mode = s.confirmed.sel[PANEL_SEL_MODE];
   prev_axis = s.confirmed.sel[PANEL_SEL_AXIS];
   // The spin-down wait starts over: nothing is known about the time before
@@ -402,6 +406,21 @@ void PanelCtrl::StopMotion(IPanelMachine& m)
   jog_latch[1u] = false;
   mpg_counts = 0;
   mpg_pending = 0;
+}
+
+// *****************************************************************************
+// ***   Private: CancelWheel   ************************************************
+// *****************************************************************************
+void PanelCtrl::CancelWheel(IPanelMachine& m, uint32_t now_ms)
+{
+  // The screen's own jog isn't known here: cancel whatever jog runs, and the
+  // panel's motion waits until the controller is out of JOG(settling). The
+  // cancel is repeated while JOG stays, as after StopMotion().
+  m.Realtime(IPanelMachine::CMD_JOG_CANCEL);
+  settling = true;
+  settle_cnt = m.GetStatusCount();
+  cancel_ms = now_ms;
+  cancel_tries = 0u;
 }
 
 // *****************************************************************************
@@ -534,8 +553,16 @@ void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t 
 {
   int32_t cpd = (int32_t)cfg.counts_per_detent;
   uint8_t step_pos = panel_sel_check(PANEL_SEL_RAPID_STEP, s.confirmed.sel[PANEL_SEL_RAPID_STEP]);
-  bool use = (mode == MODE_MPG) && axis_ok && (step_pos != PANEL_SEL_INVALID) && can_move &&
+  // A pendant screen that claims the wheel gets it in MPG mode, and the
+  // panel's own MPG doesn't run: one wheel, one motion path. The clicks are
+  // passed only after the panel's own motion has finished and settled.
+  bool pass = (mode == MODE_MPG) && screen_claim && can_move && (motion == MOTION_NONE) && (!settling);
+  bool use = (mode == MODE_MPG) && (!screen_claim) && axis_ok && (step_pos != PANEL_SEL_INVALID) && can_move &&
              (((motion == MOTION_NONE) && (!settling)) || ((motion == MOTION_MPG) && (motion_axis == axis)));
+  // The screen lost the wheel(claim dropped, mode or state changed): cancel
+  // its jog, and the panel's own MPG waits until the controller is out of JOG
+  if(passing && (!pass)) CancelWheel(m, now_ms);
+  passing = pass;
 
   // New frames: the wheel difference since the last one used, if plausible.
   // The count of the newest frame is used(PROTOCOL.md 6.3): no frame pair.
@@ -557,6 +584,7 @@ void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t 
     mpg_frames = s.status_frames;
     if(use) mpg_counts += delta;
     if(knob) knob_counts += delta;
+    if(pass) wheel_counts += delta;
   }
   // Knob: whole detents only, the rest waits for the next frame. Counts are
   // dropped while the wheel isn't the knob, so switching from MPG mode doesn't
@@ -570,6 +598,17 @@ void PanelCtrl::Mpg(const PanelLinkCore::Snapshot& s, IPanelMachine& m, uint8_t 
   else
   {
     knob_counts = 0;
+  }
+  // The same for the clicks passed to a screen
+  if(pass)
+  {
+    int32_t det = wheel_counts / cpd;
+    wheel_counts -= det * cpd;
+    wheel_count = (int32_t)((uint32_t)wheel_count + (uint32_t)det);
+  }
+  else
+  {
+    wheel_counts = 0;
   }
   // Counts are dropped, not kept, while they can't be used. A move already
   // queued is cancelled(control lost, step selector invalid), like a jog.

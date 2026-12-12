@@ -1194,6 +1194,104 @@ static void TestKnob(void)
   Section("Knob");
 }
 
+// *****************************************************************************
+// ***   The wheel passed to a pendant screen   ********************************
+// *****************************************************************************
+static void TestWheelPass(void)
+{
+  Bench b;
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_MPG);
+  b.Sel(PANEL_SEL_RAPID_STEP, 1u);
+  b.Run(50u);
+  // No claim: the panel's own MPG
+  b.Wheel(8);
+  b.Run(100u);
+  CHECK(b.m.lines.size() == 1u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  int32_t w = b.ctrl.GetWheelMotionCount();
+  // A screen claims it while the panel's MPG moves: the panel's motion is
+  // cancelled and the clicks are passed only after it settled
+  b.Wheel(400);
+  b.Run(10u);
+  size_t lines = b.m.lines.size();
+  b.ctrl.SetScreenClaim(true);
+  b.Run(10u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  b.Run(500u);
+  CHECK(b.ctrl.IsWheelPassed());
+  CHECK(b.ctrl.GetWheelMotionCount() == w);
+  // Passed: detents go to the screen, the panel sends nothing
+  lines = b.m.lines.size();
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 2);
+  b.Wheel(3);
+  b.Run(20u);
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 2);
+  b.Wheel(1);
+  b.Run(20u);
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  CHECK(b.m.lines.size() == lines);
+  CHECK(b.ctrl.GetKnobCount() == 0);
+  // Claim dropped: the screen's jog is cancelled, then the panel's MPG again
+  size_t cancels = b.m.Count(IPanelMachine::CMD_JOG_CANCEL);
+  b.ctrl.SetScreenClaim(false);
+  b.Run(10u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) == cancels + 1u);
+  b.Run(500u);
+  b.Wheel(8);
+  b.Run(100u);
+  CHECK(b.m.lines.size() == lines + 1u);
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  // Mode not MPG: never passed, the wheel is the knob
+  b.ctrl.SetScreenClaim(true);
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_JOG);
+  b.Run(500u);
+  int32_t k = b.ctrl.GetKnobCount();
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  CHECK(b.ctrl.GetKnobCount() == k + 2);
+  // Invalid mode selector: not passed
+  b.Sel(PANEL_SEL_MODE, PANEL_SEL_INVALID);
+  b.Run(500u);
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  // Passed again, then the link is lost: cancelled, not passed, no jump after
+  b.Sel(PANEL_SEL_MODE, PanelCtrl::MODE_MPG);
+  b.Run(500u);
+  CHECK(b.ctrl.IsWheelPassed());
+  cancels = b.m.Count(IPanelMachine::CMD_JOG_CANCEL);
+  b.s.up = false;
+  b.Run(10u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) == cancels + 1u);
+  b.Wheel(8);
+  b.Run(20u);
+  b.s.up = true;
+  b.s.generation++;
+  b.s.latest.mpg_count += 4000;
+  b.s.confirmed.mpg_count = b.s.latest.mpg_count;
+  b.Run(500u);
+  CHECK(b.ctrl.IsWheelPassed());
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  // E-stop: not passed, cancelled
+  cancels = b.m.Count(IPanelMachine::CMD_JOG_CANCEL);
+  b.Button(PANEL_BTN_ESTOP, true);
+  b.Run(10u);
+  CHECK(!b.ctrl.IsWheelPassed());
+  CHECK(b.m.Count(IPanelMachine::CMD_JOG_CANCEL) >= cancels + 1u);
+  b.Wheel(8);
+  b.Run(20u);
+  CHECK(b.ctrl.GetWheelMotionCount() == w + 3);
+  b.Button(PANEL_BTN_ESTOP, false);
+  Section("Wheel passed to a screen");
+}
+
 static void TestZrnHome(void)
 {
   Bench b;
@@ -1753,6 +1851,7 @@ static void TestRandom(uint32_t seed)
   bool was_up = true;
   int failures_before = failures;
   size_t jog_lines = 0u, mpg_lines = 0u, zrn_lines = 0u, home_lines = 0u, aux_lines = 0u;
+  size_t passed_steps = 0u;
   static const uint32_t held_btns[4] = {PANEL_BTN_JOG_PLUS, PANEL_BTN_JOG_MINUS, PANEL_BTN_LUBE, PANEL_BTN_TOOL_DECLAMP};
   for(uint32_t step = 0u; step < 200000u; step++)
   {
@@ -1799,6 +1898,8 @@ static void TestRandom(uint32_t seed)
       case 18: b.m.accept_lines = (Rnd() % 8u) != 0u; break;
       case 19: b.m.refuse_jog = (Rnd() % 16u) == 0u; break;
       case 20: b.m.hold_answers = (Rnd() % 16u) == 0u; break;
+      // A pendant screen claims the wheel or lets it go
+      case 22: b.ctrl.SetScreenClaim((Rnd() % 3u) == 0u); break;
       case 21:
       {
         // Settings changed meanwhile(PANEL_ENABLE, PANEL_AUTO_CONTROL)
@@ -1850,7 +1951,28 @@ static void TestRandom(uint32_t seed)
     bool stopped = estop || pre.state == IPanelMachine::ST_ALARM;
     bool jog_held = (s.confirmed.buttons & ((1u << PANEL_BTN_JOG_PLUS) | (1u << PANEL_BTN_JOG_MINUS))) != 0u;
 
+    bool was_passed = b.ctrl.IsWheelPassed();
     b.Run(10u);
+
+    // The wheel passed to a screen: only in MPG mode, with the link, not
+    // stopped, in control, and the panel sends no MPG move meanwhile. When
+    // it stops being passed the screen's jog is cancelled.
+    if(b.ctrl.IsWheelPassed())
+    {
+      passed_steps++;
+      CHECK(up && !stopped && pre.in_control && (mode == PanelCtrl::MODE_MPG));
+      for(size_t i = lines_before; i < b.m.lines.size(); i++) CHECK(b.m.lines[i].compare(0, 6, "$J=G91") != 0);
+    }
+    else if(was_passed)
+    {
+      bool cancelled = false;
+      for(size_t i = rt_before; i < b.m.rt.size(); i++) cancelled = cancelled || (b.m.rt[i] == IPanelMachine::CMD_JOG_CANCEL);
+      CHECK(cancelled);
+    }
+    else
+    {
+      ; // Do nothing - MISRA rule
+    }
 
     // Nothing but jog cancel and switching aux outputs off without the link
     if(!up)
@@ -1949,6 +2071,8 @@ static void TestRandom(uint32_t seed)
   std::printf("  random run: %zu jog, %zu MPG, %zu ZRN, %zu home, %zu aux lines\n", jog_lines, mpg_lines, zrn_lines,
               home_lines, aux_lines);
   CHECK(jog_lines > 10u && mpg_lines > 10u && zrn_lines > 0u && home_lines > 0u && aux_lines > 0u);
+  std::printf("  random run: %zu cycles with the wheel passed to a screen\n", passed_steps);
+  CHECK(passed_steps > 10u);
   Section("random run");
 }
 
@@ -1967,6 +2091,7 @@ int main(int argc, char** argv)
   TestJogCancelLost();
   TestMpg();
   TestKnob();
+  TestWheelPass();
   TestZrnHome();
   TestAux();
   TestAxisSelector();

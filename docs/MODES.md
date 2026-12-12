@@ -161,16 +161,24 @@ Also:
 - Other refusals: "Home: only idle/alarm", "Wait: axis moving" (shown 2 s).
 - Reset stops homing.
 
-### 4.7 The panel handwheel is also the pendant's knob (2026-12-10)
+### 4.7 One handwheel, on the panel (2026-12-10, all features 2026-12-12)
 
-There is one handwheel, on the panel. The pendant's own encoder input (TIM2, PA15/PB3) is no longer read (owner and Bharath K, 2026-12-10).
+There is one handwheel, on the panel. The pendant's own encoder input (TIM2, PA15/PB3) is no longer read and its wheel can be left off the BOM (owner and Bharath K, 2026-12-10). Everything the pendant's wheel did, the panel wheel does now. **At any moment the wheel feeds one thing only.**
 
-- **Mode MPG:** the wheel jogs (section 4.4) and nothing else. Values and menus on the pendant don't change.
-- **Any other valid mode** (Cancel, Single Block, Jog, ZRN, Home): the wheel is the pendant's knob — it changes values, scrolls menus and lists, and edits a number in a value box, as the pendant's own wheel did. It moves nothing.
-- **Mode selector invalid, link not UP, panel disabled:** the wheel does nothing. An invalid selector could be MPG, so the knob never turns with it.
-- One knob click = one detent (`MPG counts/detent`, default 4). A part of a detent is kept while the wheel stays the knob, and dropped at a switch to MPG or an invalid selector; at a new link (resync) the wheel count is taken as the new base, so nothing jumps.
-- **The wheel never jogs from a pendant screen.** The jog screen's wheel jog of the selected axis was removed; the wheel still changes the spindle speed there when the spindle window is selected. On the rotary table screen the wheel changes only center X and Y; radius, Z and arc length (each moves the machine at once) are entered with a touch on the value.
-- The knob counts in PanelCtrl (`GetKnobCount()`); PanelLink hands it to `InputDrv::SetKnobCount()` after each cycle, and InputDrv reports the clicks to the screens as before.
+| Panel Mode selector | Pendant screen | The wheel |
+|---|---|---|
+| MPG | doesn't claim the wheel | jogs the panel's axis by the panel's step (section 4.4); status box `MPG X x1` |
+| MPG | **claims** the wheel: jog screen with an axis picked, rotary table with Radius, Z or Arc length in focus | the panel's MPG stops; the clicks go to the screen, which moves as the pendant's own wheel did (feed from the wheel speed, the screen's step, lathe X reversed, speed-limit matching on the jog screen; Z jog, radius change and arc move on the rotary table); status box `MPG SCREEN` |
+| any other valid mode (Cancel, Single Block, Jog, ZRN, Home) | any | the pendant's knob: values, menus, lists, value boxes, spindle speed on the jog screen, center X/Y on the rotary table. **Moves nothing.** |
+| invalid, link not UP, panel disabled | any | nothing |
+
+Hand-over rules (PanelCtrl):
+- The clicks go to a claiming screen only in MPG mode, with the link UP, in control, no E-stop, input fault, alarm, error or aux output, state Idle or Jog, **and only after the panel's own MPG motion has finished and settled** (cancelled with `0x85`, out of JOG for 2 reports).
+- When the screen stops getting the clicks (claim dropped: axis unpicked, focus moved, screen left; mode changed; link lost; E-stop; Feed Hold; state change), the panel sends a jog cancel (`0x85`, repeated while JOG stays) and its own MPG waits until the controller is out of JOG. So the screen's jog and the panel's MPG never overlap.
+- A screen takes only the clicks turned while they were passed to it; clicks pending when they stop being passed are dropped.
+- One click = one detent (`MPG counts/detent`, default 4). A part of a detent is kept while the wheel keeps its job and dropped when the job changes; at a new link (resync) the wheel count is the new base, so nothing jumps.
+
+Code: PanelCtrl counts knob detents (`GetKnobCount()`) and passed detents (`GetWheelMotionCount()`, `IsWheelPassed()`); the screen's claim comes in through `SetScreenClaim()`. PanelLink moves them between PanelCtrl and InputDrv (`ClaimWheel()`, `SetKnobCount()`, `SetWheelMotion()`); knob clicks reach the screens through the encoder callbacks, passed clicks only through `GetWheelMotion()` in the claiming screen's timer.
 
 ---
 

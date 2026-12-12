@@ -117,6 +117,8 @@ class RotaryTableScr : public IScreen
     int32_t arc_length = 0;
     // Z change
     int32_t z_val = 0;
+    // Last count of the panel wheel clicks passed to this screen
+    int32_t wheel_last = 0;
 
     // Current selected object
     Focus_t focus = FOCUS_CENTER_X_AXIS;

@@ -188,6 +188,8 @@ Result DirectControlScr::Show()
 
   // Set encoder callback handler
   InputDrv::GetInstance().AddEncoderCallbackHandler(AppTask::GetCurrent(), reinterpret_cast<CallbackPtr>(ProcessEncoderCallback), this, enc_cble);
+  // Clicks turned before the screen was shown aren't for it
+  (void)InputDrv::GetInstance().GetWheelMotion(wheel_last);
 
   // All good
   return Result::RESULT_OK;
@@ -200,6 +202,12 @@ Result DirectControlScr::Hide()
 {
   // Delete encoder callback handler
   InputDrv::GetInstance().DeleteEncoderCallbackHandler(enc_cble);
+  // The panel wheel goes back to the panel's MPG; its jog is cancelled there
+  InputDrv::GetInstance().ClaimWheel(false);
+  for(uint32_t i = 0u; i < GrblComm::AXIS_CNT; i++)
+  {
+    axis_jog_val[i] = 0;
+  }
 
   // Version string
   version.Hide();
@@ -293,6 +301,29 @@ Result DirectControlScr::TimerExpired(uint32_t interval)
   else
   {
     jog_allowance = 0;
+  }
+
+  // The panel handwheel jogs the axis picked on this screen: the screen
+  // claims it while an axis is picked, and the panel passes the clicks in its
+  // MPG mode, with its own MPG stopped(docs/MODES.md 4.7). In other panel
+  // modes the wheel is the knob and moves nothing.
+  InputDrv::GetInstance().ClaimWheel(axis < GrblComm::AXIS_CNT);
+  int32_t wheel_clicks = InputDrv::GetInstance().GetWheelMotion(wheel_last);
+  if(!InputDrv::GetInstance().IsWheelPassed())
+  {
+    // Not passed(any more): clicks still pending would move without the wheel
+    for(uint32_t i = 0u; i < GrblComm::AXIS_CNT; i++)
+    {
+      axis_jog_val[i] = 0;
+    }
+  }
+  else if(axis < GrblComm::AXIS_CNT)
+  {
+    axis_jog_val[axis] += wheel_clicks;
+  }
+  else
+  {
+    ; // Do nothing - MISRA rule
   }
 
   // Jog axis if encoder clicks are pending
@@ -651,10 +682,8 @@ Result DirectControlScr::ProcessEncoderCallback(DirectControlScr* obj_ptr, void*
     // Cast pointer itself to integer value
     int32_t enc_val = (int32_t)ptr;
 
-    // The handwheel never jogs an axis from this screen. There is one
-    // handwheel, on the panel: it jogs only in the panel's MPG mode(PanelCtrl)
-    // and is the pendant's knob in the other modes(docs/MODES.md 4.7), so a
-    // jog from here would be a second motion path for the same wheel.
+    // Knob clicks never jog: the axis jog takes the clicks the panel passes
+    // in its MPG mode(TimerExpired(), docs/MODES.md 4.7).
     // Spindle speed can be changed by the encoder only if spindle data
     // window is explicitly selected, otherwise wheel rotation right after
     // the screen is shown(no axis selected yet) would change spindle speed.

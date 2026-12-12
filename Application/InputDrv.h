@@ -174,6 +174,39 @@ class InputDrv : public AppTask
     // * changes a value on the screen.
     inline void SetKnobCount(int32_t cnt) {knob_count = cnt;}
 
+    // **************************************************************************
+    // ***   Public: SetWheelMotion - clicks passed to a claiming screen   ******
+    // **************************************************************************
+    // * Cumulative, wrapping count(PanelCtrl::GetWheelMotionCount()) and
+    // * whether the wheel is passed now(PanelCtrl::IsWheelPassed()), set by
+    // * the PanelLink task. These clicks don't go to the encoder callbacks.
+    void SetWheelMotion(int32_t cnt, bool passed) {wheel_count = cnt; wheel_passed = passed;}
+
+    // **************************************************************************
+    // ***   Public: ClaimWheel - a screen wants to move the machine with it   **
+    // **************************************************************************
+    // * Set by a screen whose wheel moves an axis(jog screen with an axis
+    // * picked, rotary table Z/radius/arc) while it wants the wheel, cleared
+    // * in its Hide(). The panel passes the wheel only in its MPG mode.
+    inline void ClaimWheel(bool claim) {wheel_claim = claim;}
+
+    // **************************************************************************
+    // ***   Public: IsWheelClaimed - for the PanelLink task   ******************
+    // **************************************************************************
+    inline bool IsWheelClaimed(void) const {return wheel_claim;}
+
+    // **************************************************************************
+    // ***   Public: IsWheelPassed - the claiming screen gets the clicks now   **
+    // **************************************************************************
+    inline bool IsWheelPassed(void) const {return wheel_passed;}
+
+    // **************************************************************************
+    // ***   Public: GetWheelMotion - clicks passed to the screen since last   **
+    // **************************************************************************
+    // * last: the caller's copy of the count. Returns 0 while the wheel isn't
+    // * passed and then only moves last on, so clicks never wait for later.
+    int32_t GetWheelMotion(int32_t& last);
+
   private:
     // How many cycles button must change state before state will be changed in
     // result returned by GetButtonState() function. For reduce debouncing
@@ -183,6 +216,13 @@ class InputDrv : public AppTask
     // read by this one without a lock: an aligned 32-bit word loads and stores
     // atomically on this core.
     volatile int32_t knob_count = 0;
+    // Clicks passed to a screen that claims the wheel(PanelLink task writes)
+    volatile int32_t wheel_count = 0;
+    volatile bool wheel_passed = false;
+    // A screen claims the wheel(Application task writes)
+    volatile bool wheel_claim = false;
+    // Last wheel motion count seen by the speed calculation
+    int32_t last_wheel_value = 0;
 
     // Button handlers
     CallbackListEntry* btn_callback_list = nullptr;

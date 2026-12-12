@@ -196,6 +196,8 @@ Result RotaryTableScr::Show()
 
   // Set encoder callback handler
   InputDrv::GetInstance().AddEncoderCallbackHandler(AppTask::GetCurrent(), reinterpret_cast<CallbackPtr>(ProcessEncoderCallback), this, enc_cble);
+  // Clicks turned before the screen was shown aren't for it
+  (void)InputDrv::GetInstance().GetWheelMotion(wheel_last);
   // Set callback handler for left and right buttons
   InputDrv::GetInstance().AddButtonsCallbackHandler(AppTask::GetCurrent(), reinterpret_cast<CallbackPtr>(ProcessButtonCallback), this, InputDrv::BTNM_RIGHT, btn_cble);
 
@@ -216,6 +218,8 @@ Result RotaryTableScr::Hide()
   InputDrv::GetInstance().DeleteEncoderCallbackHandler(enc_cble);
   // Delete buttons callback handler
   InputDrv::GetInstance().DeleteButtonsCallbackHandler(btn_cble);
+  // The panel wheel goes back to the panel's MPG; its jog is cancelled there
+  InputDrv::GetInstance().ClaimWheel(false);
 
   // Hide "Center" string
   center.Hide();
@@ -269,6 +273,30 @@ Result RotaryTableScr::TimerExpired(uint32_t interval)
 
   // Update numbers with current position
   z_axis_dw.SetNumber(grbl_comm.GetAxisPosition(GrblComm::AXIS_Z));
+
+  // Radius, Z and arc length move the machine with the panel handwheel: the
+  // screen claims it while one of them is in focus, and the panel passes the
+  // clicks in its MPG mode, with its own MPG stopped(docs/MODES.md 4.7). In
+  // other panel modes the wheel is the knob and changes only center X and Y.
+  bool claim = (focus == FOCUS_RADIUS) || (focus == FOCUS_Z_AXIS) || (focus == FOCUS_ARC_LENGTH);
+  InputDrv::GetInstance().ClaimWheel(claim);
+  // Zero while not passed: nothing moves without the wheel turning now
+  int32_t wheel_clicks = InputDrv::GetInstance().GetWheelMotion(wheel_last);
+  if(claim && (wheel_clicks != 0))
+  {
+    if(focus == FOCUS_RADIUS)
+    {
+      radius_change += wheel_clicks * scale;
+    }
+    else if(focus == FOCUS_Z_AXIS)
+    {
+      z_val += wheel_clicks * scale;
+    }
+    else
+    {
+      arc_length += wheel_clicks * scale;
+    }
+  }
 
   // *** Process X or Y center change ******************************************
   if((center_x != center_dw[GrblComm::AXIS_X].GetNumber()) || (center_y != center_dw[GrblComm::AXIS_Y].GetNumber()))
@@ -484,10 +512,9 @@ Result RotaryTableScr::ProcessEncoderCallback(RotaryTableScr* obj_ptr, void* ptr
       }
       else
       {
-        // Radius, Z and arc length move the machine at once(TimerExpired()),
-        // so the handwheel doesn't change them: it is the panel's, it jogs only
-        // in the panel's MPG mode and is the pendant's knob in the other modes
-        // (docs/MODES.md 4.7). Enter them with a value box instead.
+        // Knob clicks never move the machine: radius, Z and arc length take
+        // the clicks the panel passes in its MPG mode(TimerExpired(),
+        // docs/MODES.md 4.7), or a value entered by touch.
         ; // Do nothing - MISRA rule
       }
     }

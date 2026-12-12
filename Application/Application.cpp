@@ -209,6 +209,11 @@ Result Application::TimerExpired(uint32_t missed_cnt)
     // Formatted under the String's lock: the display task draws from it
     char mode_now[NumberOf(panel_mode)];
     (void)PanelCtrl::ModeText(panel.confirmed, mode_now, NumberOf(mode_now));
+    // The wheel moves the axis of this screen, not the panel's selectors
+    if(InputDrv::GetInstance().IsWheelPassed())
+    {
+      (void)snprintf(mode_now, NumberOf(mode_now), "MPG SCREEN");
+    }
     if(strcmp(mode_now, panel_mode) != 0)
     {
       panel_str.SetString(panel_mode, NumberOf(panel_mode), "%s", mode_now);

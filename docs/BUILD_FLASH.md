@@ -3,7 +3,7 @@
 Milestone M7, 2026-12-07. For the person who builds the firmware and puts it on the two boards.
 
 There are two boards, both WeAct BlackPill (STM32F411CEU6):
-- **SmartPendant**: the touchscreen pendant. Repository https://github.com/PiyushKumar-Dev/SmartPendant, version `0.046.3-mcp`.
+- **SmartPendant**: the touchscreen pendant. Repository https://github.com/PiyushKumar-Dev/SmartPendant, version `0.046.4-mcp`.
 - **PanelMCU**: the operator panel board behind the buttons and selectors.
 
 Nothing here talks to the grblHAL controller. grblHAL is not changed.
@@ -56,7 +56,7 @@ tools/sp_host_tests.sh        # SmartPendant host tests (run.py), must end with 
 tools/check_shared.sh         # PanelProtocol.h identical in both projects
 ```
 
-RAM of the pendant is nearly full: the build fails at link time with `region RAM overflowed` if a change adds static RAM. Take the bytes from `configTOTAL_HEAP_SIZE` in `Inc/FreeRTOSConfig.h` and `SmartPendant.ioc` (66208 in this release).
+RAM of the pendant is nearly full: the build fails at link time with `region RAM overflowed` if a change adds static RAM. Take the bytes from `configTOTAL_HEAP_SIZE` in `Inc/FreeRTOSConfig.h` and `SmartPendant.ioc` (66176 in this release).
 
 ## 3. Flash the panel (PanelMCU)
 

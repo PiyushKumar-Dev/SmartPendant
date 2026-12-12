@@ -122,10 +122,14 @@ Result InputDrv::Loop()
 
   // Process encoder
   int32_t enc_val = GetEncoderState(last_enc_value);
-  // If it isn't 0
-  if(enc_val)
+  // Clicks passed to a screen count for the speed too(feed of its jog)
+  int32_t wheel_cnt = wheel_count;
+  int32_t wheel_val = (int32_t)((uint32_t)wheel_cnt - (uint32_t)last_wheel_value);
+  last_wheel_value = wheel_cnt;
+  int32_t clicks = abs(enc_val) + abs(wheel_val);
+  if(clicks != 0)
   {
-    uint32_t ms_per_click = (RtosTick::GetTimeMs() - last_enc_ms) / abs(enc_val);
+    uint32_t ms_per_click = (RtosTick::GetTimeMs() - last_enc_ms) / (uint32_t)clicks;
     // Save timestamp
     last_enc_ms = RtosTick::GetTimeMs();
     // We limited 1 click per ms (or 10 revolution per second for 100 clicks encoder)
@@ -140,8 +144,8 @@ Result InputDrv::Loop()
     mutex.Lock();
     // Pointer to callback list element
     CallbackListEntry* enc_cbl = enc_callback_list;
-    // Send notification
-    while(enc_cbl != nullptr)
+    // Send notification - knob clicks only, passed clicks have no callback
+    while((enc_cbl != nullptr) && (enc_val != 0))
     {
       // Copy callback list entry before releasing the mutex
       CallbackListEntry enc_cbl_data = *enc_cbl;
@@ -437,6 +441,21 @@ bool InputDrv::GetButtonState(ButtonType button, bool& btn_state)
   }
   // Return result
   return ret;
+}
+
+// *****************************************************************************
+// ***   Public: GetWheelMotion   **********************************************
+// *****************************************************************************
+int32_t InputDrv::GetWheelMotion(int32_t& last)
+{
+  int32_t cnt = wheel_count;
+  int32_t retval = 0;
+  if(wheel_passed)
+  {
+    retval = (int32_t)((uint32_t)cnt - (uint32_t)last);
+  }
+  last = cnt;
+  return retval;
 }
 
 // *****************************************************************************

@@ -99,9 +99,12 @@ Result PanelLink::TimerExpired(uint32_t missed_cnt)
   if(run_ctrl)
   {
     ctrl_ms = now_ms;
+    // The panel handwheel is the only one: a pendant screen may claim it for
+    // its motion(passed in MPG mode only), otherwise it is the knob
+    ctrl.SetScreenClaim(InputDrv::GetInstance().IsWheelClaimed());
     ctrl.Run(core.Get(), machine, now_ms);
-    // The panel handwheel is also the pendant's knob(menus, values)
     InputDrv::GetInstance().SetKnobCount(ctrl.GetKnobCount());
+    InputDrv::GetInstance().SetWheelMotion(ctrl.GetWheelMotionCount(), ctrl.IsWheelPassed());
   }
 
   // Publish

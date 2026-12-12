@@ -91,6 +91,8 @@ class DirectControlScr : public IScreen
     int32_t spindle_jog_val = 0;
     // Jogging values
     int32_t axis_jog_val[GrblComm::AXIS_CNT] = {0};
+    // Last count of the panel wheel clicks passed to this screen
+    int32_t wheel_last = 0;
     // Jogging direction
     int32_t axis_jog_dir[GrblComm::AXIS_CNT] = {0};
     // Distance(in axis units) the selected axis could travel at its maximum

@@ -152,6 +152,29 @@ class PanelCtrl
     inline int32_t GetKnobCount(void) const {return knob_count;}
 
     // *************************************************************************
+    // ***   Public: SetScreenClaim - a pendant screen wants the wheel   *******
+    // *************************************************************************
+    // * Set before Run(): a pendant screen moves the machine with the wheel
+    // * (jog screen with an axis picked, rotary table Z/radius/arc). In MPG
+    // * mode the panel's own MPG then stops and the clicks go to the screen
+    // * through GetWheelMotionCount(); never both at once.
+    inline void SetScreenClaim(bool claim) {screen_claim = claim;}
+
+    // *************************************************************************
+    // ***   Public: GetWheelMotionCount - clicks for the screen's motion   ****
+    // *************************************************************************
+    // * Cumulative, wrapping count of whole detents turned while the clicks go
+    // * to the claiming screen(IsWheelPassed()); for InputDrv::SetWheelMotion().
+    inline int32_t GetWheelMotionCount(void) const {return wheel_count;}
+
+    // *************************************************************************
+    // ***   Public: IsWheelPassed - the wheel moves a pendant screen's axis   *
+    // *************************************************************************
+    // * MPG mode, a screen claims the wheel, motion allowed and the panel's own
+    // * MPG motion finished. Only then does GetWheelMotionCount() advance.
+    inline bool IsWheelPassed(void) const {return passing;}
+
+    // *************************************************************************
     // ***   Public: ModeText - mode, axis and MPG step for the status box   ***
     // *************************************************************************
     // From the confirmed selectors, e.g. "JOG X", "MPG Z x100", "MODE ?".
@@ -284,6 +307,11 @@ class PanelCtrl
     // Knob: counts not yet a whole detent, cumulative detents
     int32_t knob_counts = 0;
     int32_t knob_count = 0;
+    // Wheel passed to a pendant screen: claim, state, part detent, detents
+    bool screen_claim = false;
+    bool passing = false;
+    int32_t wheel_counts = 0;
+    int32_t wheel_count = 0;
 
     // Confirmed mode and axis selector positions last cycle
     uint8_t prev_mode = PANEL_SEL_INVALID;
@@ -381,6 +409,11 @@ class PanelCtrl
     // ***   Private: Jog - Jog mode   *****************************************
     // *************************************************************************
     void Jog(IPanelMachine& m, const panel_status_t& c, bool axis_ok, uint8_t axis, bool can_move, uint32_t now_ms);
+
+    // *************************************************************************
+    // ***   Private: CancelWheel - a screen lost the wheel   *******************
+    // *************************************************************************
+    void CancelWheel(IPanelMachine& m, uint32_t now_ms);
 
     // *************************************************************************
     // ***   Private: Mpg - wheel counts, MPG moves and the knob   *************

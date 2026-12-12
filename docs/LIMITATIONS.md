@@ -40,14 +40,14 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 - **Selector position 1 is "all contacts open"** on every selector: a broken common wire also reads as position 1 (TEST_PLAN Step A checks the common).
 - **Link timeout.** The link is LOST after `Panel timeout` (default 100 ms) without a valid frame; panel motion stops and aux outputs are switched off. Presses and wheel motion during an outage are discarded, and held buttons must be pressed again.
 - **Settings** of the panel (Settings → General) apply within a second, without a reboot.
-- **One handwheel** (MODES.md section 4.7). The panel wheel is the pendant's knob in every valid mode except MPG. **Without the panel UP and enabled the pendant has no knob**: numbers can't be edited in a value box (its touch buttons only pick the scale and Ok/Cancel), menus scroll by touch only. In MPG mode, too, the pendant's values can't be turned. The pendant's own wheel connector (PA15/PB3) is not read.
-- The pendant screens no longer jog with the wheel: on the jog screen use the panel (Jog or MPG mode) or the touch jog buttons; on the rotary table screen radius, Z and arc length are entered as values.
+- **One handwheel** (MODES.md section 4.7), on the panel. **Without the panel UP and enabled the pendant has no wheel**: numbers can't be edited in a value box (its touch buttons only pick the scale and Ok/Cancel), menus scroll by touch only, and the jog screen and rotary table can't be moved by wheel. The pendant's own wheel connector (PA15/PB3) is not read.
+- The pendant screens move with the wheel only in panel **MPG** mode; to edit values turn the Mode selector off MPG. In MPG mode a screen that claims the wheel (jog screen with an axis picked, rotary table Radius/Z/Arc) takes it over from the panel's axis and step selectors: the status box shows `MPG SCREEN`.
 
 ## 4. Pendant on this branch
 
 - **USB is removed.** The pendant's PA11/PA12 carry the panel link. The pendant can't be used as a USB device (no USB host program, no `SEND_DATA_TO_USB`), and its USB-C must not be connected to a PC while the panel cable is plugged in. Firmware updates: SWD, or USB DFU with the panel cable unplugged (BUILD_FLASH.md section 4).
 - The panel → pendant direction only is used. The pendant → panel direction is wired but nothing is sent yet (reserved for LEDs).
-- RAM is full: the FreeRTOS heap (66208 bytes) took the last free bytes. Programs are loaded into the largest free heap block, so the largest program held in memory is a little smaller than on the USB build; larger programs are streamed from the SD card as before.
+- RAM is full: the FreeRTOS heap (66176 bytes) took the last free bytes. Programs are loaded into the largest free heap block, so the largest program held in memory is a little smaller than on the USB build; larger programs are streamed from the SD card as before.
 
 ## 5. Recommended controller settings (set by the owner, never by the panel)
 
