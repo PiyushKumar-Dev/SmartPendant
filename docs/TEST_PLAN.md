@@ -211,7 +211,7 @@ Only for the P5 build ([PINMAP.md](PINMAP.md) section 4). Do sections 2-4 as wel
 
 | # | Step | Expected | OK |
 |---|---|---|---|
-| 8.1 | Panel powered, ESP32 not connected | LED on (nobody reads the frames). No input fault if the expander is fitted. | ☐ |
+| 8.1 | Panel powered, ESP32 not connected | LED steady on (nobody reads the frames). Double flash instead: the MCP23017 doesn't answer, so check its wiring, 3.3 V, pull-ups and address pins. 2 Hz blink: set every selector to a real position. | ☐ |
 | 8.2 | I2C scan from the ESP32 with the panel connected | 0x42 answers, plus the board's own devices (touch 0x5D or 0x14, 0x18). Nothing else at 0x42 before the panel is connected. | ☐ |
 | 8.3 | ESP32 reading (bring-up firmware) | LED back to the short flash once a second; frames arrive with consecutive sequence numbers and no CRC errors. | ☐ |
 | 8.4 | Turn Axis, Mode, Feed and Spindle selectors through every position | Each position reads as in the section 2 chart. | ☐ |

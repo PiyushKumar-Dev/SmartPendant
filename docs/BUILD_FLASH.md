@@ -80,7 +80,10 @@ The panel's USB pins (PA11/PA12) are panel inputs (pin map option P1), so **the 
 | Double flash once a second | Input fault: an input the panel can't trust, e.g. a push button already active at power-on (PROTOCOL.md, flags) |
 | On | UART fault. Under P5: link fault, meaning frames dropped because the ESP32 isn't reading, or the I2C target was restarted. It stays on while no ESP32 reads the panel. |
 
-Under P5 a missing or unreadable MCP23017 shows as the double flash (input fault). Its four selectors read invalid.
+Under P5 the panel's own states come first and the link fault last. So on the bench without an ESP32:
+- steady on: the panel and the expander are fine;
+- double flash: a missing or unreadable MCP23017, or a button held at power-on;
+- 2 Hz blink: a selector code that isn't in its table.
 
 ## 4. Flash the pendant (SmartPendant)
 
