@@ -202,3 +202,20 @@ Lube and Declamp ports: Settings → General → "Lube aux port", "Declamp aux p
 | 7.3 | Turn the feed override while running | Feed follows. | ☐ |
 | 7.4 | Press Jog +, Lube, Declamp while running | Nothing happens (refused; Lube shows "Lube: only when idle"). | ☐ |
 | 7.5 | Reset while running | Program stops (controller soft reset). | ☐ |
+
+---
+
+## 8. Pin map P5 (MCP23017 + I2C link to the ESP32), bench, machine not moving
+
+Only for the P5 build ([PINMAP.md](PINMAP.md) section 4). Do sections 2-4 as well; the selector chart of section 2 is the same, only the pins differ.
+
+| # | Step | Expected | OK |
+|---|---|---|---|
+| 8.1 | Panel powered, ESP32 not connected | LED on (nobody reads the frames). No input fault if the expander is fitted. | ☐ |
+| 8.2 | I2C scan from the ESP32 with the panel connected | 0x42 answers, plus the board's own devices (touch 0x5D or 0x14, 0x18). Nothing else at 0x42 before the panel is connected. | ☐ |
+| 8.3 | ESP32 reading (bring-up firmware) | LED back to the short flash once a second; frames arrive with consecutive sequence numbers and no CRC errors. | ☐ |
+| 8.4 | Turn Axis, Mode, Feed and Spindle selectors through every position | Each position reads as in the section 2 chart. | ☐ |
+| 8.5 | Pull the MCP23017 SDA wire (or its 3.3 V) | Within 10 ms: the four expander selectors invalid, input fault (double flash, pendant "Panel input fault"); Reset and Feed Hold still work. Rapid/MPG step still reads. | ☐ |
+| 8.6 | Reconnect it | Within about 0.2 s the selectors read again and the fault clears. | ☐ |
+| 8.7 | Pull the ESP32 SDA or SCL wire, then reconnect | The ESP32 reports the panel link lost within its timeout, then OK again. No motion while lost. | ☐ |
+| 8.8 | Press E-stop and Feed Hold while the expander is disconnected | Both still report: buttons are on BlackPill pins. | ☐ |

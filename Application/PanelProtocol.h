@@ -69,6 +69,18 @@
 // Default line settings: 8 data bits, no parity, 1 stop bit
 #define PANEL_PROTO_BAUD        115200u
 
+// I2C transport(pin map P5, docs/PROTOCOL.md section 7). The panel is an I2C
+// target that queues the same frames the UART would send. The reader reads
+// one block of PANEL_I2C_BLOCK_SIZE bytes at a time: byte 0 is the length of
+// the frame that follows(0: no frame waiting), then the frame, then zeros.
+// A frame leaves the queue only when it and the byte after it were clocked
+// out, so a read cut short delivers it again rather than losing it. The
+// reader takes a frame only from a read that completed. When the queue is
+// full the oldest frame is dropped: frames never arrive more than a few
+// sender intervals late.
+#define PANEL_I2C_ADDRESS       0x42u // 7-bit address
+#define PANEL_I2C_BLOCK_SIZE    (1u + PANEL_PROTO_MAX_FRAME + 1u)
+
 // Frame types. 0x01-0x7F: PanelMCU -> SmartPendant, 0x80-0xFF: the other way.
 #define PANEL_TYPE_STATUS       0x01u // full input snapshot
 #define PANEL_TYPE_HELLO        0x02u // firmware identity, at boot and every second

@@ -22,6 +22,8 @@ Tests: `SmartPendant/Tests/host/panel_protocol.c`, run by `Tests/host/run.py`.
 | Levels | 3.3 V UART levels at both MCU pins. Cable, shield and any level conversion are part of the owner's hardware design. |
 | Cable | Shielded (owner, 2026-12-04). Length and routing: open question. |
 
+Pin map P5 ([PINMAP.md](PINMAP.md) section 4) carries the same frames over I2C instead: see section 8.
+
 ---
 
 ## 2. Frame
@@ -228,3 +230,35 @@ So the pendant must not start anything on the word of a single frame:
 - **New flag bit or new input bit:** a compatible change. Increase `PANEL_PROTO_REVISION`; old receivers ignore the bit.
 - **Anything else:** for example a changed field layout, a changed LEN, or a changed meaning. Increase `PANEL_PROTO_VERSION`; the two ends then refuse each other visibly.
 - Always edit both copies and run `tools/check_shared.sh` and `Tests/host/run.py`.
+
+---
+
+## 8. I2C transport (pin map P5)
+
+The frames are the same as over UART (sections 2-5); only the way they travel changes.
+- The panel is an I2C **target** at `PANEL_I2C_ADDRESS` (0x42, 7-bit).
+- The ESP32 is the controller (master) and **reads**; it never writes. A write is accepted and ignored.
+
+| Item | Value |
+|---|---|
+| Read | One read of `PANEL_I2C_BLOCK_SIZE` (41) bytes: `[LEN][frame, LEN bytes][zeros]` |
+| LEN | 0 = no frame waiting; otherwise 1..39 (`PANEL_PROTO_MAX_FRAME`), the size of the whole frame from SYNC to CRC |
+| Clock | Up to 400 kHz, set by the ESP32. A 41-byte read takes about 1 ms at 400 kHz and 4 ms at 100 kHz. |
+| Queue | The panel keeps up to 4 frames (`I2CQ_SLOTS`). When it is full the oldest is dropped (counted; the panel LED stays on, as for a UART fault). |
+
+**Panel rules**
+1. A frame leaves the queue only when the ESP32 has read its LEN byte and every frame byte. A read cut short leaves the frame for the next read.
+2. Each frame is served by one complete read. Frames come out in order and none is served twice after a complete read.
+3. A read that holds the bus for 50 ms or more (`CFG_TX_TIMEOUT_MS`) resets the target. This is counted as a fault.
+
+**ESP32 (reader) rules**
+1. Read all 41 bytes every time. Pass the `LEN` frame bytes to `panel_rx_put()` only if the whole read succeeded and `LEN` ≤ 39. Otherwise drop the block.
+2. Read again at once while `LEN` was not 0 (drain the queue), then poll about every 5 ms. The panel sends a frame at most every 5 ms (section 5), so a 5 ms poll keeps up.
+   - Read slower than that and frames are dropped: the confirmation rule (section 6.3) needs consecutive sequence numbers, so starting actions are delayed. Stopping actions use the latest frame and are not.
+3. Everything in section 6 applies unchanged: link timeout, sequence and the confirmation rule.
+4. The ESP32 bus is shared with its touch controller. Take the bus mutex for the whole read.
+
+Tests: `PanelMCU/Tests/host/panel_logic.c`, `QueueTests` and `QueueEndToEndTests`. They run the real link sender, the queue and a simulated reader that polls at random intervals and cuts reads short, through the real receiver. They check:
+- no frame arrives twice or out of order;
+- every frame arrives intact;
+- no frame is older than the queue allows.

@@ -49,6 +49,8 @@ ninja
 
 **PanelMCU bench version:** add `-DPANEL_SIM=ON` to the cmake line (or `tools/pm_build.sh Release build-sim -DPANEL_SIM=ON`). It ignores the panel inputs and plays a scripted pattern, and every frame is marked SIM (the pendant shows `PANEL SIM`). **It presses Jog, Cycle Start and the aux buttons: connect it only to a controller without motors, spindle or aux loads.**
 
+**PanelMCU pin map P5** (MCP23017 expander and the I2C link to the ESP32 HMI, [PINMAP.md](PINMAP.md) section 4): add `-DPANEL_PINMAP_P5=ON` (or `tools/pm_build.sh Release build-p5 -DPANEL_PINMAP_P5=ON`). It can be combined with `-DPANEL_SIM=ON`. Under P5 the panel USB works again, but flash over SWD all the same.
+
 ### Checks before flashing
 
 ```
@@ -76,7 +78,9 @@ The panel's USB pins (PA11/PA12) are panel inputs (pin map option P1), so **the 
 | Fast blink (10 Hz) | Starting up, inputs settling |
 | Blink at 2 Hz | A selector reads a code that isn't in its table (TEST_PLAN section 2) |
 | Double flash once a second | Input fault: an input the panel can't trust, e.g. a push button already active at power-on (PROTOCOL.md, flags) |
-| On | UART fault |
+| On | UART fault. Under P5: link fault, meaning frames dropped because the ESP32 isn't reading, or the I2C target was restarted. It stays on while no ESP32 reads the panel. |
+
+Under P5 a missing or unreadable MCP23017 shows as the double flash (input fault). Its four selectors read invalid.
 
 ## 4. Flash the pendant (SmartPendant)
 
