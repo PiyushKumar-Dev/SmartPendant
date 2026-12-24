@@ -451,12 +451,12 @@ static inline void panel_rx_init(panel_rx_t* rx)
 // Call panel_rx_get() until it returns false after every panel_rx_put(). Then
 // the buffer never fills: an incomplete frame is at most one byte shorter than
 // the longest known frame, which is shorter than the buffer.
-static inline bool panel_rx_put(panel_rx_t* rx, uint8_t byte)
+static inline bool panel_rx_put(panel_rx_t* rx, uint8_t rx_byte)
 {
   bool ok = (rx->count < sizeof(rx->buf));
   if(ok)
   {
-    rx->buf[rx->count] = byte;
+    rx->buf[rx->count] = rx_byte;
     rx->count++;
   }
   else

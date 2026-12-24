@@ -213,8 +213,8 @@ Only for the P5 build ([PINMAP.md](PINMAP.md) section 4). Do sections 2-4 as wel
 |---|---|---|---|
 | 8.1 | Panel powered, ESP32 not connected | LED steady on (nobody reads the frames). Double flash instead: the MCP23017 doesn't answer, so check its wiring, 3.3 V, pull-ups and address pins. 2 Hz blink: set every selector to a real position. | ☐ |
 | 8.2 | I2C scan from the ESP32 with the panel connected | 0x42 answers, plus the board's own devices (touch 0x5D or 0x14, 0x18). Nothing else at 0x42 before the panel is connected. | ☐ |
-| 8.3 | ESP32 reading (bring-up firmware) | LED back to the short flash once a second; frames arrive with consecutive sequence numbers and no CRC errors. | ☐ |
-| 8.4 | Turn Axis, Mode, Feed and Spindle selectors through every position | Each position reads as in the section 2 chart. | ☐ |
+| 8.3 | ESP32 with the PendantHMI bring-up firmware, serial monitor at 115200 baud on its USB-C | Panel LED back to the short flash once a second. Monitor line: `PANEL OK`, `frames` counting up, `crc 0`, `lost 0`; `rd_err` stays 0 or nearly. | ☐ |
+| 8.4 | Turn Axis, Mode, Feed and Spindle selectors through every position; press each button; turn the handwheel | Each position reads as in the section 2 chart (`axis`/`mode`/`feed`/`step`/`spindle` on the monitor line); each button sets its digit in `btn` (B0 on the right); `mpg` counts 4 per click, up one way and down the other. | ☐ |
 | 8.5 | Pull the MCP23017 SDA wire (or its 3.3 V) | Within 10 ms: the four expander selectors invalid, input fault (double flash, pendant "Panel input fault"); Reset and Feed Hold still work. Rapid/MPG step still reads. | ☐ |
 | 8.6 | Reconnect it | Within about 0.2 s the selectors read again and the fault clears. | ☐ |
 | 8.7 | Pull the ESP32 SDA or SCL wire, then reconnect | The ESP32 reports the panel link lost within its timeout, then OK again. No motion while lost. | ☐ |
