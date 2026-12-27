@@ -17,8 +17,15 @@ rc=0
 # pendant copy | other copy
 PAIRS="Application/PanelProtocol.h|PanelMCU/App/PanelProtocol.h"
 if [ -d "$HMI" ]; then
-  for f in PanelProtocol.h PanelLinkCore.h PanelLinkCore.cpp; do
-    PAIRS="$PAIRS Application/$f|PendantHMI/src/PanelLink/$f"
+  # The pendant logic the ESP32 uses unchanged
+  for f in PanelProtocol.h PanelLinkCore.h PanelLinkCore.cpp PanelCtrl.h PanelCtrl.cpp IPanelMachine.h \
+           GrblComm.h GrblComm.cpp FramedUart.h FramedUart.cpp Little-C.h Little-C.cpp NVM.h NVM.cpp Version.h; do
+    PAIRS="$PAIRS Application/$f|PendantHMI/lib/PendantLogic/$f"
+  done
+  # The DevCore files it needs, unchanged(the RTOS wrapper is ported, not shared)
+  for f in Framework/AppTask.h Framework/AppTask.cpp Framework/Result.h Interfaces/IUart.h \
+           Math/Decimal32.h Math/Crc32.h Math/Crc32.cpp; do
+    PAIRS="$PAIRS DevCore/$f|PendantHMI/lib/DevCore/$f"
   done
 fi
 for pair in $PAIRS; do
