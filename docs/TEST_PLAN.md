@@ -236,3 +236,6 @@ Only for the P5 build ([PINMAP.md](PINMAP.md) section 4). Do sections 2-4 as wel
 | 8.23 | Same. Touch CYCLE START | The question "Start the cycle?" appears. NO: nothing. YES: the controller gets cycle start(nothing harmful in Idle). Wait 10 s without answering: the question closes. | ☐ |
 | 8.24 | Same. Tap COOLANT, OPT STOP, BLOCK DEL; then flip the panel switch of each | Each tap flips the controller state(button shows ON/OFF from the controller); each panel switch change flips it again. | ☐ |
 | 8.25 | Press the panel E-stop; touch JOG +, CYCLE START, COOLANT | The link box shows E-STOP; nothing starts(panel message "E-stop active"); touch FEED HOLD and RESET still go out. | ☐ |
+| 8.26 | PendantHMI with the Settings screen. Watch the monitor at start | `LVGL memory: N of 131072 bytes used (P%)`: note P. Above 85 % report it. | ☐ |
+| 8.27 | Machine screen: SETUP. Tap Transport, then UART Baud Rate six times; tap Panel jog feed, type 0, OK; type 2000, OK | Transport changes Plain/Framed; the baud rate goes round 9600 ... 230400 back to the start(leave it at 115200). Jog feed 0: "Out of range", the box stays; 2000: stored, the row shows `2000 mm/min`, the top line `Stored: Panel jog feed`. | ☐ |
+| 8.28 | Power off and on; SETUP again | The values of 8.27 are kept(transport, baud, jog feed). After `g`, change Transport: the row shows `(reboot)`. | ☐ |
