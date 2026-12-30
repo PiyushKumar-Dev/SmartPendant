@@ -53,12 +53,13 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 
 The panel logic is the same code as on the 3.5" pendant (sections 2 and 3 apply). What differs:
 
-- **The screen shows the state only** (owner's team, 2026-12-30). Every machine input comes from the operator panel; the touch screen switches screens and edits settings in SETUP, nothing more.
-- **Not ported yet:** Program Sender, G-code generator (scripts), Probe, Tool offsets, rotary table, power feed. Which of them the 7" gets, and with which inputs, is for the owner's team to decide. The SD card is read only (listed with `d`).
+- **The screens are being ported** (owner, 2026-12-31: every 3.5" screen with all its functions, plus I/O status pages; plan in PendantHMI README "Screens port"). Phase 0 is in: the frame (header, status box, soft buttons, message box, value box, menu) and the pendant buttons. **Not ported yet:** the MPG/jog page, Program Sender, overrides, power feed, Settings tabs, Probe, Tool offsets, G-code generator (scripts), rotary table, I/O pages: each page shows a stand-in until its phase. In phase 0 the frame sends nothing to the controller: Run/Hold, Stop/Reset/Unlock and the MPG button (P7) show and press but do nothing until phase 1. Machine input meanwhile: the operator panel only. The SD card is read only (listed with `d`).
+- **Without the grblHAL link running there is no knob**: the handwheel works as the knob only through PanelCtrl, which runs after `g`, with the panel UP and a valid Mode selector other than MPG. Values can still be changed with the value box - and + buttons.
+- **The CRASH message** of the 3.5" pendant (after a watchdog reset) is not ported.
 - **The grblHAL link starts only when `g` is sent over the USB serial port**, at every start: until then nothing is sent to the controller and the panel inputs do nothing. A PC on the USB-C port is needed at each power-on in this version.
 - **MPG mode is requested by the `0x8B` command only**: the board has no free pin for a mode switch line (TX_CONTROL stays "pin & sw cmd"; the pin part does nothing on the ESP32). The controller enters MPG mode by the command over the framed transport (owner's team, 2026-12-30).
 - **Without the MCP23017** the four expander selectors read invalid: the panel reports INPUT_FAULT (`PANEL FLT`) and every panel motion is blocked. Reset, Feed Hold and the overrides still work.
-- **Pendant buttons P1-P7** (B12-B18) are read and shown but have no job yet.
+- **Pendant buttons P1-P7** (B12-B18) are the seven 3.5" buttons (PINMAP 4.2). They act only while the panel link is UP (also with an input fault, e.g. without the MCP23017); a button held when the link drops is released without action, and after the link comes back it needs a new press.
 - **IO38 carries the controller RX**: R57 (marked NC) must not be fitted, or the line is joined to the touch interrupt. **IO18 carries the controller TX** and also drives the speaker amplifier's LRCLK through R12: the speaker can't be used.
 - **Settings are in the ESP32 flash** (NVS), not an EEPROM. Flashing a new firmware keeps them; a value stored before a default changed stays (set Panel jog feed / Panel ZRN feed to 15000 on a board that ran before 2026-12-30).
 

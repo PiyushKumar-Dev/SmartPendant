@@ -119,7 +119,7 @@ Any other TYPE is unknown and rejected (section 6).
 | 9 | B9 Coolant | NO toggle | Contact closed |
 | 10 | B10 Tool Declamp | NO push | Contact closed |
 | 11 | B11 Lubrication Inch | NO push | Contact closed |
-| 12-18 | B12-B18 pendant buttons P1-P7 | NO push | Contact closed. No job assigned yet: the pendants show them and act on none. Not wired in pin map P1 (always 0). |
+| 12-18 | B12-B18 pendant buttons P1-P7 | NO push | Contact closed. The 7" pendant (PendantHMI) uses them as the seven 3.5" buttons (owner and sir, 2026-12-31; PINMAP 4.2), as button events from the press counters of the confirmed view; PanelCtrl acts on none of them, nor does the 3.5" pendant. Not wired in pin map P1 (always 0). |
 
 The contact types come from the owner (2026-12-04): E-stop NC, all others NO. The panel converts pin levels to "active", so the bit always means "active" whatever the wiring.
 

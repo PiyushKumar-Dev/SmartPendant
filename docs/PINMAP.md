@@ -225,15 +225,15 @@ All four I2C pins are 5 V-tolerant (FT, DS10314 table 9). The links stay at 3.3 
 | B9 Coolant | PA3 | 13 | |
 | B10 Tool Declamp | PA4 | 14 | |
 | B11 Lubrication Inch | PB2 | 20 | BOOT1, as P1 |
-| B12 Pendant button P1 | PA7 | 17 | Protocol VER 2 (2026-12-30). Job not assigned yet. |
-| B13 Pendant button P2 | PB0 | 18 | |
-| B14 Pendant button P3 | PB1 | 19 | |
-| B15 Pendant button P4 | PA15 | 38 | JTDI at reset; the firmware makes it GPIO, SWD still works |
-| B16 Pendant button P5 | PB4 | 40 | NJTRST at reset, as PA15 |
-| B17 Pendant button P6 | PB5 | 41 | |
-| B18 Pendant button P7 | PA9 | 30 | The UART TX of P1, free under P5 |
+| B12 Pendant button P1 | PA7 | 17 | Protocol VER 2 (2026-12-30). 7" pendant: Face Left (left soft button) |
+| B13 Pendant button P2 | PB0 | 18 | Face Right (right soft button) |
+| B14 Pendant button P3 | PB1 | 19 | Side Left Up (previous page) |
+| B15 Pendant button P4 | PA15 | 38 | Side Left Down (previous tab). JTDI at reset; the firmware makes it GPIO, SWD still works |
+| B16 Pendant button P5 | PB4 | 40 | Side Right Up (next page). NJTRST at reset, as PA15 |
+| B17 Pendant button P6 | PB5 | 41 | Side Right Down (next tab) |
+| B18 Pendant button P7 | PA9 | 30 | USR (MPG button: take/release control). The UART TX of P1, free under P5 |
 
-P1-P7 are NO push buttons to GND like B1-B11: one held at power-on is reported as INPUT_FAULT until released. In pin map P1 they aren't wired (no free pins) and always read inactive.
+P1-P7 are NO push buttons to GND like B1-B11: one held at power-on is reported as INPUT_FAULT until released. On the 7" pendant they are the seven buttons of the 3.5" pendant (owner and sir, 2026-12-31; jobs in the table, details in PendantHMI README "Screens port"). In pin map P1 they aren't wired (no free pins) and always read inactive.
 
 **Selectors** (bit 0 = least significant bit of the switch's code; contacts to GND, one common per switch)
 
