@@ -160,8 +160,8 @@ void PanelLinkCore::Confirm(const panel_status_t& prev, const panel_status_t& cu
 {
   panel_status_t& c = snap.confirmed;
   // Per button: bits equal in both frames take the new level
-  uint16_t agree = (uint16_t)~(prev.buttons ^ cur.buttons);
-  c.buttons = (uint16_t)((c.buttons & (uint16_t)~agree) | (cur.buttons & agree));
+  uint32_t agree = ~(prev.buttons ^ cur.buttons);
+  c.buttons = (c.buttons & ~agree) | (cur.buttons & agree);
   for(uint32_t i = 0u; i < PANEL_BTN_COUNT; i++)
   {
     if(prev.press_cnt[i] == cur.press_cnt[i]) c.press_cnt[i] = cur.press_cnt[i];

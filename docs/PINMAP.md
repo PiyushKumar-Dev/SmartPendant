@@ -225,6 +225,15 @@ All four I2C pins are 5 V-tolerant (FT, DS10314 table 9). The links stay at 3.3 
 | B9 Coolant | PA3 | 13 | |
 | B10 Tool Declamp | PA4 | 14 | |
 | B11 Lubrication Inch | PB2 | 20 | BOOT1, as P1 |
+| B12 Pendant button P1 | PA7 | 17 | Protocol VER 2 (2026-12-30). Job not assigned yet. |
+| B13 Pendant button P2 | PB0 | 18 | |
+| B14 Pendant button P3 | PB1 | 19 | |
+| B15 Pendant button P4 | PA15 | 38 | JTDI at reset; the firmware makes it GPIO, SWD still works |
+| B16 Pendant button P5 | PB4 | 40 | NJTRST at reset, as PA15 |
+| B17 Pendant button P6 | PB5 | 41 | |
+| B18 Pendant button P7 | PA9 | 30 | The UART TX of P1, free under P5 |
+
+P1-P7 are NO push buttons to GND like B1-B11: one held at power-on is reported as INPUT_FAULT until released. In pin map P1 they aren't wired (no free pins) and always read inactive.
 
 **Selectors** (bit 0 = least significant bit of the switch's code; contacts to GND, one common per switch)
 
@@ -239,7 +248,6 @@ All four I2C pins are 5 V-tolerant (FT, DS10314 table 9). The links stay at 3.3 
 The numbers in brackets are MCP23017 pins (SPDIP/SOIC) or BlackPill MCU pins.
 
 **Free under P5:**
-- PA7, PB0, PB1, PA15, PB4, PB5 and PA9: reserved for the 7 pendant buttons when they move to the panel. That needs protocol version 3, because the STATUS frame has 12 button bits.
 - PA11/PA12: the panel USB, so DFU works again.
 - PC14/PC15.
 

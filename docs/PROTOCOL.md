@@ -1,10 +1,13 @@
 # Panel link protocol (PanelMCU → SmartPendant)
 
-Milestone M2, 2026-12-04. Protocol version (VER) 1, header revision 2 (revision 2 added the SIM flag, 2026-12-06).
+Milestone M2, 2026-12-04. Protocol version (VER) 2, header revision 3.
+- Revision 2 added the SIM flag (2026-12-06).
+- VER 2 / revision 3 (2026-12-30) added the 7 pendant buttons P1-P7 (B12-B18). STATUS grew from 24 to 32 bytes, so a VER 1 panel and a VER 2 pendant refuse each other (section 6): flash PanelMCU 0.2 together with SmartPendant 0.046.6 and PendantHMI.
 
 The code is in one shared header:
 - `SmartPendant/Application/PanelProtocol.h`
 - `PanelMCU/App/PanelProtocol.h`
+- `PendantHMI/lib/PendantLogic/PanelProtocol.h`
 
 The two copies must be identical; `tools/check_shared.sh` compares them. When this document and the header disagree, **the header is correct** and this document gets fixed, the same rule as for `FramedUart`.
 
@@ -30,13 +33,13 @@ Pin map P5 ([PINMAP.md](PINMAP.md) section 4) carries the same frames over I2C i
 
 ```
 SOF   VER   TYPE  SEQ   LEN   PAYLOAD[LEN]   CRC lo  CRC hi
-0xA5  0x01  1 B   1 B   1 B   LEN bytes      2 B, little-endian
+0xA5  0x02  1 B   1 B   1 B   LEN bytes      2 B, little-endian
 ```
 
 | Offset | Field | Meaning |
 |---|---|---|
 | 0 | SOF | Always 0xA5 |
-| 1 | VER | Protocol version, 0x01. Changes only for an incompatible change. |
+| 1 | VER | Protocol version, 0x02. Changes only for an incompatible change. |
 | 2 | TYPE | Frame type (section 3) |
 | 3 | SEQ | Sender's frame counter: +1 per frame of any type, wraps 255 → 0, starts at 0 after a panel reset |
 | 4 | LEN | Payload length. Each type has exactly one allowed LEN. |
@@ -47,9 +50,9 @@ SOF   VER   TYPE  SEQ   LEN   PAYLOAD[LEN]   CRC lo  CRC hi
 
 Sizes:
 - Overhead: 7 bytes.
-- STATUS frame: 31 bytes, 2.7 ms at 115200 baud.
+- STATUS frame: 39 bytes, 3.4 ms at 115200 baud (the UART link of pin map P1; P5 uses I2C).
 - HELLO frame: 14 bytes.
-- Buffer bound `PANEL_PROTO_MAX_FRAME`: 39 bytes (payload bound 32).
+- Buffer bound `PANEL_PROTO_MAX_FRAME`: 39 bytes (payload bound 32): STATUS now fills it exactly.
 
 There are no packed structs. Every field is written and read byte by byte, so the C and C++ compilers and both endiannesses agree.
 
@@ -59,7 +62,7 @@ There are no packed structs. Every field is written and read byte by byte, so th
 
 | TYPE | Name | LEN | Direction | Sent |
 |---|---|---|---|---|
-| 0x01 | STATUS | 24 | panel → pendant | On any change, and at least every 20 ms (section 5) |
+| 0x01 | STATUS | 32 | panel → pendant | On any change, and at least every 20 ms (section 5) |
 | 0x02 | HELLO | 7 | panel → pendant | At boot and every 1 s |
 | 0x81 | LEDS | — | pendant → panel | **Reserved**, not defined. Receivers treat it as unknown. |
 
@@ -67,19 +70,19 @@ Types 0x01-0x7F go from panel to pendant; 0x80-0xFF go the other way.
 
 Any other TYPE is unknown and rejected (section 6).
 
-### 3.1 STATUS payload (24 bytes)
+### 3.1 STATUS payload (32 bytes)
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | u16 | `buttons` | Bit n = input Bn active, after debouncing (table 3.2). Bits 12-15 are sent as 0 and ignored. |
-| 2 | 12 × u8 | `press_cnt[0..11]` | Rising edges of Bn (inactive → active), wrapping 255 → 0 |
-| 14 | u8 | `sel_axis` | Position 1-8, or 0xFF |
-| 15 | u8 | `sel_mode` | Position 1-8, or 0xFF |
-| 16 | u8 | `sel_feed` | Position 1-16, or 0xFF |
-| 17 | u8 | `sel_rapid_step` | Position 1-4, or 0xFF |
-| 18 | u8 | `sel_spindle` | Position 1-16, or 0xFF |
-| 19 | i32 | `mpg_count` | Cumulative handwheel count (×4 quadrature), wrapping |
-| 23 | u8 | `flags` | Bit 0 STARTUP, bit 1 INPUT_FAULT, bit 2 WDG_RESET, bit 3 SIM. Bits 4-7 are sent as 0 and ignored. |
+| 0 | u24 | `buttons` | Bit n = input Bn active, after debouncing (table 3.2). Bits 19-23 are sent as 0 and ignored. |
+| 3 | 19 × u8 | `press_cnt[0..18]` | Rising edges of Bn (inactive → active), wrapping 255 → 0 |
+| 22 | u8 | `sel_axis` | Position 1-8, or 0xFF |
+| 23 | u8 | `sel_mode` | Position 1-8, or 0xFF |
+| 24 | u8 | `sel_feed` | Position 1-16, or 0xFF |
+| 25 | u8 | `sel_rapid_step` | Position 1-4, or 0xFF |
+| 26 | u8 | `sel_spindle` | Position 1-16, or 0xFF |
+| 27 | i32 | `mpg_count` | Cumulative handwheel count (×4 quadrature), wrapping |
+| 31 | u8 | `flags` | Bit 0 STARTUP, bit 1 INPUT_FAULT, bit 2 WDG_RESET, bit 3 SIM. Bits 4-7 are sent as 0 and ignored. |
 
 **Selector positions.**
 - Positions are 1-based physical positions.
@@ -116,6 +119,7 @@ Any other TYPE is unknown and rejected (section 6).
 | 9 | B9 Coolant | NO toggle | Contact closed |
 | 10 | B10 Tool Declamp | NO push | Contact closed |
 | 11 | B11 Lubrication Inch | NO push | Contact closed |
+| 12-18 | B12-B18 pendant buttons P1-P7 | NO push | Contact closed. No job assigned yet: the pendants show them and act on none. Not wired in pin map P1 (always 0). |
 
 The contact types come from the owner (2026-12-04): E-stop NC, all others NO. The panel converts pin levels to "active", so the bit always means "active" whatever the wiring.
 
@@ -135,13 +139,13 @@ The contact types come from the owner (2026-12-04): E-stop NC, all others NO. Th
 ## 4. Examples (also the test vectors)
 
 STATUS, SEQ 0x10:
-- Jog + and Feed Hold held.
-- Press counters 0..11.
+- Jog +, Feed Hold and P7 held.
+- Press counters 0..18.
 - Axis 1, mode 3, feed 10, rapid/step 2, spindle 11.
 - MPG −2, no flags.
 
 ```
-A5 01 01 10 18  20 01  00 01 02 03 04 05 06 07 08 09 0A 0B  01 03 0A 02 0B  FE FF FF FF  00  54 BB
+A5 02 01 10 20  20 01 04  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12  01 03 0A 02 0B  FE FF FF FF  00  89 F8
 ```
 
 HELLO, SEQ 0x00:
@@ -151,10 +155,10 @@ HELLO, SEQ 0x00:
 - Reset cause power + pin.
 
 ```
-A5 01 02 00 07  01 00 01 00 34 12 03  F3 4B
+A5 02 02 00 07  01 00 01 00 34 12 03  09 33
 ```
 
-`Tests/host/panel_protocol.c` builds both and compares byte for byte. The CRCs were computed with a separate Python implementation.
+`Tests/host/panel_protocol.c` builds both and compares byte for byte. The CRCs were computed with a separate Python implementation. It also feeds the VER 1 STATUS of the previous version (`A5 01 01 10 18 ... 54 BB`) and checks that it gives no frame, only `err_version`.
 
 ---
 
@@ -163,7 +167,7 @@ A5 01 02 00 07  01 00 01 00 34 12 03  F3 4B
 1. Send STATUS:
    - when any field differs from the last STATUS sent, but not sooner than **5 ms** after it (`PANEL_STATUS_MIN_INTERVAL_MS`);
    - and at the latest **20 ms** after it (`PANEL_STATUS_MAX_INTERVAL_MS`).
-   - The line is then at most 54 % busy.
+   - The line is then at most 68 % busy (UART, P1).
 2. **Repeat each change once.** After a STATUS that differs from the previous one, send one more STATUS 5 ms later, even if nothing changed. The pendant confirms a change with that second frame (section 6.3) at a cost of about 5 ms.
 3. HELLO at boot, before the first STATUS, and then every 1 s, so a pendant that starts later still learns the panel version.
 4. SEQ +1 per frame, any type.
@@ -183,7 +187,7 @@ Checks, in this order, each as soon as its byte has arrived:
 | Check | On failure |
 |---|---|
 | First byte is SOF | Skip to the next SOF (`bytes_skipped`) |
-| VER = 1 | `err_version` |
+| VER = 2 | `err_version` |
 | TYPE known | `err_header` |
 | LEN = the TYPE's length | `err_header` |
 | CRC | `err_crc` |
@@ -212,7 +216,7 @@ On the way back to UP, the press counters and the MPG count are baselined from t
 
 CRC-16 catches every error of 1 to 3 bits and every burst up to 16 bits in a frame this short. Randomly corrupted data that still has a valid header passes with a probability of about 1 in 65,536.
 
-The test measures this: 4 false frames out of 300,000 random candidates with valid headers. Random noise produced none in 4,000,000 bytes, because the header checks reject it first. That noise was weighted towards 0xA5, 0x01 and 0x18 to imitate frame starts.
+The test measures this: about 4 false frames out of 300,000 random candidates with valid headers. Random noise produced none in 4,000,000 bytes, because the header checks reject it first. That noise was weighted towards 0xA5, 0x01 and 0x18 to imitate frame starts.
 
 So the pendant must not start anything on the word of a single frame:
 

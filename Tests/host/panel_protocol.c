@@ -79,7 +79,7 @@ static void CheckAccounting(const panel_rx_t* rx)
 static void RandomStatus(panel_status_t* s)
 {
   memset(s, 0, sizeof(*s));
-  s->buttons = (uint16_t)(Rnd() & PANEL_BUTTONS_MASK);
+  s->buttons = Rnd() & PANEL_BUTTONS_MASK;
   for(uint_fast8_t i = 0u; i < PANEL_BTN_COUNT; i++) s->press_cnt[i] = RndByte();
   for(uint_fast8_t i = 0u; i < PANEL_SEL_COUNT; i++)
   {
@@ -106,30 +106,33 @@ static size_t BuildStatus(uint8_t* out, uint8_t seq, const panel_status_t* s)
 
 // ***   Fixed vectors: also the examples in docs/PROTOCOL.md   ***************
 static const uint8_t status_vector[] = {
-  0xA5, 0x01, 0x01, 0x10, 0x18, 0x20, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-  0x09, 0x0A, 0x0B, 0x01, 0x03, 0x0A, 0x02, 0x0B, 0xFE, 0xFF, 0xFF, 0xFF, 0x00, 0x54, 0xBB};
+  0xA5, 0x02, 0x01, 0x10, 0x20, 0x20, 0x01, 0x04, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+  0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x01, 0x03, 0x0A, 0x02, 0x0B,
+  0xFE, 0xFF, 0xFF, 0xFF, 0x00, 0x89, 0xF8};
 static const uint8_t hello_vector[] = {
-  0xA5, 0x01, 0x02, 0x00, 0x07, 0x01, 0x00, 0x01, 0x00, 0x34, 0x12, 0x03, 0xF3, 0x4B};
+  0xA5, 0x02, 0x02, 0x00, 0x07, 0x01, 0x00, 0x01, 0x00, 0x34, 0x12, 0x03, 0x09, 0x33};
 
 static void VectorTests(void)
 {
   const uint8_t check[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
   CHECK(panel_crc16(check, sizeof(check)) == 0x29B1u);
   CHECK(PANEL_PROTO_MAX_FRAME == 39u);
-  CHECK(panel_payload_len(PANEL_TYPE_STATUS) == 24u);
+  CHECK(panel_payload_len(PANEL_TYPE_STATUS) == 32u);
   CHECK(panel_payload_len(PANEL_TYPE_HELLO) == 7u);
   CHECK(panel_payload_len(PANEL_TYPE_LEDS) == 0u);
   CHECK(panel_payload_len(0x00u) == 0u);
   CHECK(panel_payload_len(0xFFu) == 0u);
-  CHECK(PANEL_BTN_COUNT == 12);
+  CHECK(PANEL_BTN_COUNT == 19);
+  CHECK(PANEL_PROTO_VERSION == 2u);
+  CHECK(PANEL_PENDANT_MASK == (((1u << 7) - 1u) << PANEL_BTN_P1));
   CHECK(PANEL_SEL_COUNT == 5);
   CHECK(panel_sel_positions(PANEL_SEL_COUNT) == 0u);
 
-  // STATUS: Jog+ and Feed Hold held, press counts 0..11, X, Jog mode,
+  // STATUS: Jog+, Feed Hold and P7 held, press counts 0..18, X, Jog mode,
   // feed 100 %, rapid/step position 2, spindle 100 %, MPG -2, no flags
   panel_status_t s;
   memset(&s, 0, sizeof(s));
-  s.buttons = (uint16_t)((1u << PANEL_BTN_JOG_PLUS) | (1u << PANEL_BTN_FEED_HOLD));
+  s.buttons = (1u << PANEL_BTN_JOG_PLUS) | (1u << PANEL_BTN_FEED_HOLD) | (1u << PANEL_BTN_P7);
   for(uint_fast8_t i = 0u; i < PANEL_BTN_COUNT; i++) s.press_cnt[i] = (uint8_t)i;
   s.sel[PANEL_SEL_AXIS] = 1u;
   s.sel[PANEL_SEL_MODE] = 3u;
@@ -185,28 +188,29 @@ static void EdgeTests(void)
   // The builder refuses unknown types, wrong lengths and short buffers
   CHECK(panel_frame_build(frame, sizeof(frame), PANEL_TYPE_LEDS, 0u, payload, 1u) == 0u);
   CHECK(panel_frame_build(frame, sizeof(frame), 0x00u, 0u, payload, 0u) == 0u);
-  CHECK(panel_frame_build(frame, sizeof(frame), PANEL_TYPE_STATUS, 0u, payload, 23u) == 0u);
-  CHECK(panel_frame_build(frame, sizeof(frame), PANEL_TYPE_STATUS, 0u, payload, 25u) == 0u);
-  CHECK(panel_frame_build(frame, 30u, PANEL_TYPE_STATUS, 0u, payload, 24u) == 0u);
-  CHECK(panel_frame_build(frame, 31u, PANEL_TYPE_STATUS, 0u, payload, 24u) == 31u);
+  CHECK(panel_frame_build(frame, sizeof(frame), PANEL_TYPE_STATUS, 0u, payload, 31u) == 0u);
+  CHECK(panel_frame_build(frame, sizeof(frame), PANEL_TYPE_STATUS, 0u, payload, 33u) == 0u);
+  CHECK(panel_frame_build(frame, 38u, PANEL_TYPE_STATUS, 0u, payload, 32u) == 0u);
+  CHECK(panel_frame_build(frame, 39u, PANEL_TYPE_STATUS, 0u, payload, 32u) == 39u);
 
   // Decoders refuse wrong lengths
   panel_status_t s;
   panel_hello_t h;
-  CHECK(!panel_status_decode(payload, 23u, &s));
-  CHECK(!panel_status_decode(payload, 25u, &s));
+  CHECK(!panel_status_decode(payload, 31u, &s));
+  CHECK(!panel_status_decode(payload, 33u, &s));
+  CHECK(!panel_status_decode(payload, 24u, &s)); // a VER 1 STATUS
   CHECK(!panel_hello_decode(payload, 6u, &h));
   CHECK(!panel_hello_decode(payload, 8u, &h));
 
   // Positions outside 1..n, 0 included, decode as invalid; reserved bits are ignored
   memset(payload, 0, sizeof(payload));
-  payload[1] = 0xF0u;                  // reserved button bits 12-15
-  payload[14] = 0u;                    // axis 0
-  payload[15] = 9u;                    // mode 9 of 8
-  payload[16] = 16u;                   // feed 16 of 16: valid
-  payload[17] = 5u;                    // rapid/step 5 of 4
-  payload[18] = 0xFFu;                 // spindle invalid marker
-  payload[23] = 0xF8u;                 // SIM and the reserved flag bits
+  payload[2] = 0xF8u;                  // reserved button bits 19-23
+  payload[22] = 0u;                    // axis 0
+  payload[23] = 9u;                    // mode 9 of 8
+  payload[24] = 16u;                   // feed 16 of 16: valid
+  payload[25] = 5u;                    // rapid/step 5 of 4
+  payload[26] = 0xFFu;                 // spindle invalid marker
+  payload[31] = 0xF8u;                 // SIM and the reserved flag bits
   CHECK(panel_status_decode(payload, PANEL_STATUS_LEN, &s));
   CHECK(s.buttons == 0u);
   CHECK(s.sel[PANEL_SEL_AXIS] == PANEL_SEL_INVALID);
@@ -227,19 +231,19 @@ static void EdgeTests(void)
 
   // The encoder never puts an out-of-range value or a reserved bit on the wire
   memset(&s, 0, sizeof(s));
-  s.buttons = 0xFFFFu;
+  s.buttons = 0xFFFFFFFFu;
   s.sel[PANEL_SEL_AXIS] = 9u;
   s.sel[PANEL_SEL_RAPID_STEP] = 0u;
   s.flags = 0xFFu;
   CHECK(panel_status_encode(&s, payload) == PANEL_STATUS_LEN);
-  CHECK(payload[0] == 0xFFu && payload[1] == 0x0Fu);
-  CHECK(payload[14] == PANEL_SEL_INVALID && payload[17] == PANEL_SEL_INVALID);
-  CHECK(payload[23] == PANEL_FLAGS_MASK);
+  CHECK(payload[0] == 0xFFu && payload[1] == 0xFFu && payload[2] == 0x07u);
+  CHECK(payload[22] == PANEL_SEL_INVALID && payload[25] == PANEL_SEL_INVALID);
+  CHECK(payload[31] == PANEL_FLAGS_MASK);
 
   // A bad header is rejected as soon as the byte that makes it bad arrives,
   // not when a whole frame's worth of bytes has come in
   panel_rx_t rx;
-  const uint8_t bad_ver[] = {PANEL_PROTO_SOF, 0x02u};
+  const uint8_t bad_ver[] = {PANEL_PROTO_SOF, 0x01u}; // a VER 1 panel
   const uint8_t bad_type[] = {PANEL_PROTO_SOF, PANEL_PROTO_VERSION, 0x03u};
   const uint8_t bad_len[] = {PANEL_PROTO_SOF, PANEL_PROTO_VERSION, PANEL_TYPE_STATUS, 0x00u, PANEL_HELLO_LEN};
   ResetHarness(&rx);
@@ -250,6 +254,15 @@ static void EdgeTests(void)
   Feed(&rx, bad_len, sizeof(bad_len));
   CHECK(rx.count == 0u && rx.stats.err_header == 2u);
   CHECK(rx.stats.err_crc == 0u && got_cnt == 0u);
+  CheckAccounting(&rx);
+
+  // A whole STATUS of a VER 1 panel(the old vector): no frame, only err_version
+  static const uint8_t ver1_status[] = {
+    0xA5, 0x01, 0x01, 0x10, 0x18, 0x20, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+    0x09, 0x0A, 0x0B, 0x01, 0x03, 0x0A, 0x02, 0x0B, 0xFE, 0xFF, 0xFF, 0xFF, 0x00, 0x54, 0xBB};
+  ResetHarness(&rx);
+  for(unsigned n = 0u; n < 10u; n++) Feed(&rx, ver1_status, sizeof(ver1_status));
+  CHECK(got_cnt == 0u && rx.stats.err_version == 10u && rx.stats.frames_ok == 0u);
   CheckAccounting(&rx);
 
   // Wrap-safe differences
@@ -272,7 +285,7 @@ static void RoundTripTests(void)
   {
     RandomStatus(&sent[n]);
     size_t size = BuildStatus(frame, (uint8_t)n, &sent[n]);
-    CHECK(size == 31u);
+    CHECK(size == 39u);
     size_t before = got_cnt;
     Feed(&rx, frame, size);
     CHECK(got_cnt == before + 1u); // delivered as soon as its last byte arrives
@@ -311,6 +324,7 @@ static void CorruptionTests(void)
   uint8_t frame[PANEL_PROTO_MAX_FRAME];
   uint8_t good[PANEL_PROTO_MAX_FRAME];
   unsigned cases = 0u;
+  unsigned crc_chance = 0u;
   for(unsigned round = 0u; round < 50u; round++)
   {
     RandomStatus(&s);
@@ -345,7 +359,23 @@ static void CorruptionTests(void)
       CHECK(got_cnt == 1u);
       if(got_cnt == 1u)
       {
-        CHECK(panel_status_decode(got[0].payload, got[0].len, &d) && StatusEqual(&d, &next));
+        // Cut by its last byte, when that CRC byte is 0xA5: the next frame's
+        // SOF completes it, so the frame really sent arrives, unchanged, and
+        // the next one is lost(1 frame in 256). Any other result is a bug.
+        bool merged = (cut == size - 1u) && (frame[size - 1u] == PANEL_PROTO_SOF);
+        bool ok = panel_status_decode(got[0].payload, got[0].len, &d) && StatusEqual(&d, merged ? &s : &next);
+        // The cut frame's bytes and the start of the next one can also pass
+        // the CRC by chance(CRC-16: 1 in 65536, as in the noise test): then
+        // the delivered payload is exactly those bytes. Counted, must be rare.
+        uint8_t joined[PANEL_PROTO_MAX_FRAME];
+        memcpy(joined, frame, cut);
+        memcpy(&joined[cut], good, size - cut);
+        if(!ok && (memcmp(got[0].payload, &joined[PANEL_PROTO_HEADER_SIZE], PANEL_STATUS_LEN) == 0))
+        {
+          crc_chance++;
+          ok = true;
+        }
+        CHECK(ok);
       }
       CheckAccounting(&rx);
       cases++;
@@ -365,7 +395,9 @@ static void CorruptionTests(void)
       cases++;
     }
   }
-  printf("Panel protocol corruption: %u cases\n", cases);
+  printf("Panel protocol corruption: %u cases, %u passed the CRC by chance(expected about %u)\n", cases, crc_chance,
+         cases / 65536u);
+  CHECK(crc_chance < 1u + cases / 1000u);
   Section("corruption tests");
 }
 
@@ -430,8 +462,8 @@ static void NoiseTests(void)
     fake[2] = PANEL_TYPE_STATUS;
     fake[3] = RndByte();
     fake[4] = PANEL_STATUS_LEN;
-    for(size_t i = 5u; i < 31u; i++) fake[i] = RndByte();
-    Feed(&rx, fake, 31u);
+    for(size_t i = 5u; i < 39u; i++) fake[i] = RndByte();
+    Feed(&rx, fake, 39u);
   }
   printf("Panel protocol noise: %u false frames from %u plausible headers with random CRC(expected about %u)\n",
          (unsigned)got_cnt, candidates, candidates / 65536u);

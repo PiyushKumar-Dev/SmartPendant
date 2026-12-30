@@ -54,10 +54,10 @@
 #define PANEL_PROTO_SOF         0xA5u
 // VER changes only for incompatible changes. A receiver drops every frame with
 // another VER and counts it(err_version), so a mismatch shows as "no frames".
-#define PANEL_PROTO_VERSION     0x01u
+#define PANEL_PROTO_VERSION     0x02u // 2: 19 buttons, STATUS 32 bytes
 // Revision of this header, reported in HELLO. Compatible changes only, such as
 // a new flag bit that old receivers ignore.
-#define PANEL_PROTO_REVISION    2u // 2: PANEL_FLAG_SIM
+#define PANEL_PROTO_REVISION    3u // 2: PANEL_FLAG_SIM, 3: VER 2(pendant buttons P1-P7)
 
 #define PANEL_PROTO_HEADER_SIZE 5u  // SOF, VER, TYPE, SEQ, LEN
 #define PANEL_PROTO_CRC_SIZE    2u
@@ -86,12 +86,12 @@
 #define PANEL_TYPE_HELLO        0x02u // firmware identity, at boot and every second
 #define PANEL_TYPE_LEDS         0x81u // reserved for SmartPendant -> PanelMCU, not defined yet
 
-#define PANEL_STATUS_LEN        24u
+#define PANEL_STATUS_LEN        32u
 #define PANEL_HELLO_LEN         7u
 
 // Sender timing. STATUS goes out when anything changed, but not sooner than
-// MIN after the previous one, and at the latest MAX after it. A 31 byte frame
-// takes 2.7 ms at 115200 baud, so the line is never more than 54 % busy.
+// MIN after the previous one, and at the latest MAX after it. A 39 byte frame
+// takes 3.4 ms at 115200 baud, so the line is never more than 68 % busy.
 #define PANEL_STATUS_MIN_INTERVAL_MS 5u
 #define PANEL_STATUS_MAX_INTERVAL_MS 20u
 #define PANEL_HELLO_INTERVAL_MS      1000u
@@ -115,9 +115,18 @@ enum
   PANEL_BTN_COOLANT,         // B9  toggle
   PANEL_BTN_TOOL_DECLAMP,    // B10 push
   PANEL_BTN_LUBE,            // B11 push, Lubrication Inch
+  PANEL_BTN_P1,              // B12 push, pendant button 1(job not assigned yet)
+  PANEL_BTN_P2,              // B13 push, pendant button 2
+  PANEL_BTN_P3,              // B14 push, pendant button 3
+  PANEL_BTN_P4,              // B15 push, pendant button 4
+  PANEL_BTN_P5,              // B16 push, pendant button 5
+  PANEL_BTN_P6,              // B17 push, pendant button 6
+  PANEL_BTN_P7,              // B18 push, pendant button 7
   PANEL_BTN_COUNT
 };
-#define PANEL_BUTTONS_MASK      0x0FFFu // bits 12-15 are sent as 0 and ignored
+#define PANEL_BUTTONS_MASK      0x0007FFFFu // 3 bytes on the wire; bits 19-23 are sent as 0 and ignored
+// The pendant buttons P1-P7
+#define PANEL_PENDANT_MASK      0x0007F000u
 
 // Selector indexes in panel_status_t.sel[]
 enum
@@ -154,7 +163,7 @@ enum
 // STATUS payload, decoded
 typedef struct
 {
-  uint16_t buttons;                    // bit n = button n active(debounced)
+  uint32_t buttons;                    // bit n = button n active(debounced)
   uint8_t  press_cnt[PANEL_BTN_COUNT]; // rising edges per button, wrapping
   uint8_t  sel[PANEL_SEL_COUNT];       // 1-based position or PANEL_SEL_INVALID
   int32_t  mpg_count;                  // cumulative handwheel count, wrapping
@@ -325,6 +334,24 @@ static inline uint16_t panel_get_u16(const uint8_t* p)
 }
 
 // *****************************************************************************
+// ***   Global: write little-endian u24(the low 3 bytes of v)   ***************
+// *****************************************************************************
+static inline void panel_put_u24(uint8_t* p, uint32_t v)
+{
+  p[0] = (uint8_t)(v & 0xFFu);
+  p[1] = (uint8_t)((v >> 8) & 0xFFu);
+  p[2] = (uint8_t)((v >> 16) & 0xFFu);
+}
+
+// *****************************************************************************
+// ***   Global: read little-endian u24   **************************************
+// *****************************************************************************
+static inline uint32_t panel_get_u24(const uint8_t* p)
+{
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+}
+
+// *****************************************************************************
 // ***   Global: write little-endian u32   *************************************
 // *****************************************************************************
 static inline void panel_put_u32(uint8_t* p, uint32_t v)
@@ -374,16 +401,25 @@ static inline size_t panel_frame_build(uint8_t* out, size_t out_size, uint8_t ty
 // have to guess about.
 static inline uint8_t panel_status_encode(const panel_status_t* s, uint8_t* payload)
 {
-  panel_put_u16(&payload[0], (uint16_t)(s->buttons & PANEL_BUTTONS_MASK));
-  memcpy(&payload[2], s->press_cnt, PANEL_BTN_COUNT);
+  panel_put_u24(&payload[0], s->buttons & PANEL_BUTTONS_MASK);
+  memcpy(&payload[3], s->press_cnt, PANEL_BTN_COUNT);
   for(uint_fast8_t i = 0u; i < PANEL_SEL_COUNT; i++)
   {
-    payload[2u + PANEL_BTN_COUNT + i] = panel_sel_check(i, s->sel[i]);
+    payload[3u + PANEL_BTN_COUNT + i] = panel_sel_check(i, s->sel[i]);
   }
-  panel_put_u32(&payload[19], (uint32_t)s->mpg_count);
-  payload[23] = (uint8_t)(s->flags & PANEL_FLAGS_MASK);
+  panel_put_u32(&payload[27], (uint32_t)s->mpg_count);
+  payload[31] = (uint8_t)(s->flags & PANEL_FLAGS_MASK);
   return PANEL_STATUS_LEN;
 }
+
+// Layout: buttons(3), press counters, selectors, mpg_count(4), flags(1)
+#if defined(__cplusplus)
+#define PANEL_STATIC_ASSERT(c, m) static_assert(c, m)
+#else
+#define PANEL_STATIC_ASSERT(c, m) _Static_assert(c, m)
+#endif
+PANEL_STATIC_ASSERT(3u + PANEL_BTN_COUNT + PANEL_SEL_COUNT + 4u + 1u == PANEL_STATUS_LEN, "STATUS layout");
+PANEL_STATIC_ASSERT(PANEL_STATUS_LEN <= PANEL_PROTO_MAX_PAYLOAD, "STATUS too long");
 
 // *****************************************************************************
 // ***   Global: decode a STATUS payload, false if the length is wrong   ******
@@ -393,14 +429,14 @@ static inline bool panel_status_decode(const uint8_t* payload, uint8_t len, pane
   bool ok = (len == PANEL_STATUS_LEN);
   if(ok)
   {
-    s->buttons = (uint16_t)(panel_get_u16(&payload[0]) & PANEL_BUTTONS_MASK);
-    memcpy(s->press_cnt, &payload[2], PANEL_BTN_COUNT);
+    s->buttons = panel_get_u24(&payload[0]) & PANEL_BUTTONS_MASK;
+    memcpy(s->press_cnt, &payload[3], PANEL_BTN_COUNT);
     for(uint_fast8_t i = 0u; i < PANEL_SEL_COUNT; i++)
     {
-      s->sel[i] = panel_sel_check(i, payload[2u + PANEL_BTN_COUNT + i]);
+      s->sel[i] = panel_sel_check(i, payload[3u + PANEL_BTN_COUNT + i]);
     }
-    s->mpg_count = (int32_t)panel_get_u32(&payload[19]);
-    s->flags = (uint8_t)(payload[23] & PANEL_FLAGS_MASK);
+    s->mpg_count = (int32_t)panel_get_u32(&payload[27]);
+    s->flags = (uint8_t)(payload[31] & PANEL_FLAGS_MASK);
   }
   return ok;
 }

@@ -295,7 +295,7 @@ Rows 9-17 of Settings → General, in this order. They apply within a second (Pa
 | 16 | `PANEL_AUX_DECLAMP_PORT` | Declamp aux port | 1 | -1 (disabled) - 31 | Section 6.3 |
 | 17 | `PANEL_DECLAMP_DELAY_MS` | Declamp spin-down | 5000 ms | 0-60000 ms | Spin-down wait without a measured speed, section 6.3 |
 
-**Info tab** (Settings → Info, refreshed once a second), after the Transport row: Panel link, Panel buttons (B0 ... B11 left to right, 1 = active), Panel inputs (selector positions `A M F R S`, `?` invalid; TEST_PLAN section 2 Step B), Panel frames, Panel CRC errors, Panel frames lost, Panel link losses, MPG discarded.
+**Info tab** (Settings → Info, refreshed once a second), after the Transport row: Panel link, Panel buttons (B0 ... B18 left to right, 1 = active; B12-B18 are the pendant buttons P1-P7), Panel inputs (selector positions `A M F R S`, `?` invalid; TEST_PLAN section 2 Step B), Panel frames, Panel CRC errors, Panel frames lost, Panel link losses, MPG discarded.
 
 **Status box top line** (AGENT_PROMPT 6.13): while the link is UP with real inputs, the mode, axis and MPG step from the confirmed selectors in green (`CANCEL`, `SGL BLOCK`, `JOG X`, `MPG Z x100`, `ZRN B`, `HOME ?`, `MODE ?`); otherwise the link state in yellow (`NO PANEL`, `PANEL LOST`, `PANEL SIM`, `PANEL FLT`, `PANEL VER?`, `PANEL OFF`). Messages (section 8) are on the bottom line.
 

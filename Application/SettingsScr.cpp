@@ -738,7 +738,7 @@ void SettingsScr::UpdateStrings(void)
       PanelLinkCore::Snapshot panel;
       panel_link.GetSnapshot(panel);
       menu.CreateString(menu_items[cnt++], "Panel link", panel_link.IsEnabled() ? PanelLink::GetStatusText(panel) : "disabled");
-      // Buttons B0..B11 left to right, 1 = active
+      // Buttons B0..B18 left to right, 1 = active
       for(uint32_t i = 0u; (i < PANEL_BTN_COUNT) && (i < NumberOf(tmp_str) - 1u); i++)
       {
         tmp_str[i] = ((panel.latest.buttons & (1u << i)) != 0u) ? '1' : '0';
