@@ -23,7 +23,7 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 | A refused command (`error:N`) closes the command path | The pendant sends no more line commands (`$J`, `$H`, `M64`/`M65`, `$B`) until **Reset**. The panel shows "Error N: press Reset". Real-time actions (Reset, Feed Hold, Cycle Start, overrides, jog cancel) still work. | F1 |
 | A jog past a soft limit | Refused with error:15, which closes the command path, unless `$40=1` (section 5) | F1 |
 | G-code lines are refused while jogging | Lube Inch and Tool Declamp work only in IDLE. An aux output that may be on blocks jogging, because `M65` couldn't switch it off during a jog. | F17 |
-| Overrides don't scale jogs | The feed and rapid override selectors don't change panel jog or MPG speed. Jog speed is `Panel jog feed`; Manual Rapid uses the axis maximum × the rapid selector. | F20 |
+| Overrides don't scale jogs | The feed and rapid override selectors don't change panel jog or MPG speed. Jog and ZRN speed is `Panel jog feed` / `Panel ZRN feed` × the rapid selector (owner 2026-12-30); Manual Rapid uses the axis maximum × the rapid selector. | F20 |
 | Single-axis homing needs `$22` bit 1 | Home mode sends `$HX`, `$HY`, ... only. Without bit 1 it refuses ("1-axis homing off $22"); the panel **never** sends plain `$H` (all axes). | MODES.md 4.6 |
 | The homed state (`H:`) is reported only after homing, at a change, or in a full report | ZRN asks for a full report (0x87) while the state is unknown and refuses until it is known ("Axis not referenced"). | F4 |
 | Physical Optional Stop / Single Block / Block Delete switches on the controller | When grblHAL has the switch (`[SIGNALS:]` from `$I`), the panel sends nothing for that function ("ctrl switch"): the byte would land in the line buffer. Until `$I` is read (when the pendant takes control) the toggles wait ("Switches: take control"). | F8, F9 |
@@ -47,7 +47,20 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 
 - **USB is removed.** The pendant's PA11/PA12 carry the panel link. The pendant can't be used as a USB device (no USB host program, no `SEND_DATA_TO_USB`), and its USB-C must not be connected to a PC while the panel cable is plugged in. Firmware updates: SWD, or USB DFU with the panel cable unplugged (BUILD_FLASH.md section 4).
 - The panel → pendant direction only is used. The pendant → panel direction is wired but nothing is sent yet (reserved for LEDs).
-- RAM is full: the FreeRTOS heap (65824 bytes) took the last free bytes. Programs are loaded into the largest free heap block, so the largest program held in memory is a little smaller than on the USB build; larger programs are streamed from the SD card as before.
+- RAM is full: the FreeRTOS heap (65768 bytes since 0.046.6) took the last free bytes. Programs are loaded into the largest free heap block, so the largest program held in memory is a little smaller than on the USB build; larger programs are streamed from the SD card as before.
+
+## 4a. The 7" pendant (PendantHMI, ESP32)
+
+The panel logic is the same code as on the 3.5" pendant (sections 2 and 3 apply). What differs:
+
+- **The screen shows the state only** (owner's team, 2026-12-30). Every machine input comes from the operator panel; the touch screen switches screens and edits settings in SETUP, nothing more.
+- **Not ported yet:** Program Sender, G-code generator (scripts), Probe, Tool offsets, rotary table, power feed. Which of them the 7" gets, and with which inputs, is for the owner's team to decide. The SD card is read only (listed with `d`).
+- **The grblHAL link starts only when `g` is sent over the USB serial port**, at every start: until then nothing is sent to the controller and the panel inputs do nothing. A PC on the USB-C port is needed at each power-on in this version.
+- **MPG mode is requested by the `0x8B` command only**: the board has no free pin for a mode switch line (TX_CONTROL stays "pin & sw cmd"; the pin part does nothing on the ESP32). The controller enters MPG mode by the command over the framed transport (owner's team, 2026-12-30).
+- **Without the MCP23017** the four expander selectors read invalid: the panel reports INPUT_FAULT (`PANEL FLT`) and every panel motion is blocked. Reset, Feed Hold and the overrides still work.
+- **Pendant buttons P1-P7** (B12-B18) are read and shown but have no job yet.
+- **IO38 carries the controller RX**: R57 (marked NC) must not be fitted, or the line is joined to the touch interrupt. **IO18 carries the controller TX** and also drives the speaker amplifier's LRCLK through R12: the speaker can't be used.
+- **Settings are in the ESP32 flash** (NVS), not an EEPROM. Flashing a new firmware keeps them; a value stored before a default changed stays (set Panel jog feed / Panel ZRN feed to 15000 on a board that ran before 2026-12-30).
 
 ## 5. Recommended controller settings (set by the owner, never by the panel)
 
@@ -55,4 +68,4 @@ grblHAL is **not modified**. Everything below follows from unchanged grblHAL beh
 |---|---|---|
 | `$10` | 511 | Report bits 0-8: positions, buffer, line numbers, feed/speed, pin state (`Pn:`), work offset, overrides (`Ov:`), probe, sync on offset change. The panel needs `Pn:` and `Ov:`. Owner sets it (2026-12-07). |
 | `$22` | 3 | Homing enabled + single-axis homing commands. Needed for Home mode and ZRN. Owner sets it (2026-12-07). |
-| `$40` | 1 | "Limit jog commands to machine workspace for homed axes" (grblHAL `settings.c`): a jog of a homed axis toward a soft limit stops at the limit instead of giving error:15 and closing the command path. Recommendation only. |
+| `$40` | 1 | "Limit jog commands to machine workspace for homed axes" (grblHAL `settings.c`): a jog of a homed axis toward a soft limit stops at the limit instead of giving error:15 and closing the command path. Recommendation only; the owner's team will set it (2026-12-30). |
