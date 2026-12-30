@@ -1393,6 +1393,17 @@ static void TestZrnHome(void)
   b.Run(10u);
   CHECK(b.m.lines.back() == "$J=G53X0F500000");
   b.Run(500u);
+  // Times the rapid selector: 50 % of 9000 mm/min
+  b.Sel(PANEL_SEL_RAPID_STEP, 2u);
+  b.Run(20u);
+  b.m.pos[0] = 1000.0;
+  b.Run(50u);
+  b.Press(PANEL_BTN_JOG_PLUS);
+  b.Run(10u);
+  CHECK(b.m.lines.back() == "$J=G53X0F450000");
+  b.Run(3000u);
+  b.Sel(PANEL_SEL_RAPID_STEP, 3u);
+  b.Run(20u);
   // Not idle: refused
   b.m.state = IPanelMachine::ST_RUN;
   b.Press(PANEL_BTN_JOG_PLUS);
@@ -1693,6 +1704,22 @@ static void TestSettings(void)
     CHECK(!b.m.lines.empty() && b.m.lines.back() == "$J=G91X600F60000");
     b.Button(PANEL_BTN_JOG_PLUS, false);
     b.Run(200u);
+    // Times the rapid selector: 1 -> 25 %, 2 -> 50 %, 4 -> the last valid
+    static const struct {uint8_t pos; const char* line;} SEL[] =
+    {
+      {1u, "$J=G91X150F15000"}, {2u, "$J=G91X300F30000"}, {4u, "$J=G91X300F30000"}, {3u, "$J=G91X600F60000"}
+    };
+    for(uint32_t i = 0u; i < sizeof(SEL) / sizeof(SEL[0]); i++)
+    {
+      b.Sel(PANEL_SEL_RAPID_STEP, SEL[i].pos);
+      b.Run(20u);
+      b.Press(PANEL_BTN_JOG_PLUS);
+      b.Button(PANEL_BTN_JOG_PLUS, true);
+      b.Run(20u);
+      CHECK(!b.m.lines.empty() && b.m.lines.back() == SEL[i].line);
+      b.Button(PANEL_BTN_JOG_PLUS, false);
+      b.Run(200u);
+    }
   }
   // PANEL_ENABLE off: the same as a lost link, without the message; on
   // again, a held button needs a new press

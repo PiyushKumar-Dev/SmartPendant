@@ -461,7 +461,9 @@ bool PanelCtrl::AxisOf(IPanelMachine& m, uint8_t pos, uint8_t& axis, bool show)
 uint32_t PanelCtrl::JogFeed(IPanelMachine& m, uint8_t axis, bool manual_rapid)
 {
   uint32_t max_feed = m.GetAxisMaxFeedX100(axis);
-  uint32_t f = m.FeedToUnitsX100(axis, cfg.jog_feed);
+  // PANEL_JOG_FEED times the rapid selector(owner 2026-12-30: jog speed
+  // follows the selector, 100 % = the setting)
+  uint32_t f = (uint32_t)(((uint64_t)m.FeedToUnitsX100(axis, cfg.jog_feed) * manual_rapid_pct) / 100u);
   // Manual Rapid: the axis maximum times the rapid selector
   if(manual_rapid && (max_feed != 0u)) f = (uint32_t)(((uint64_t)max_feed * manual_rapid_pct) / 100u);
   if((max_feed != 0u) && (f > max_feed)) f = max_feed;
@@ -712,7 +714,8 @@ void PanelCtrl::Reference(IPanelMachine& m, IPanelMachine::State st, uint8_t mod
     else
     {
       uint32_t max_feed = m.GetAxisMaxFeedX100(axis);
-      uint32_t f = m.FeedToUnitsX100(axis, cfg.zrn_feed);
+      // PANEL_ZRN_FEED times the rapid selector, as the jog
+      uint32_t f = (uint32_t)(((uint64_t)m.FeedToUnitsX100(axis, cfg.zrn_feed) * manual_rapid_pct) / 100u);
       // JogInMachineCoodinates() doesn't clamp the feed(F7)
       if((max_feed != 0u) && (f > max_feed)) f = max_feed;
       if(f == 0u) f = 1u;

@@ -95,7 +95,7 @@ The panel decodes Gray codes into positions with its own tables (M3, configurabl
 | — | — | Cancel (`0x85`) |
 
 - **Feed:**
-  - `PANEL_JOG_FEED`, clamped by `GetAxisMaxFeedX100()`;
+  - `PANEL_JOG_FEED` × the rapid selector (position 1 → 25 %, 2 → 50 %, 3 → 100 %; 4 or invalid → the last valid value, 100 % until there is one), clamped by `GetAxisMaxFeedX100()`. Decided by the owner 2026-12-30: jog speed follows the rapid selector, 100 % = 15000 mm/min (the default of `PANEL_JOG_FEED`);
   - with **Manual Rapid** (B4) held at the same time: the axis maximum rate (`$110+axis`) × the rapid selector (position 1 → 25 %, 2 → 50 %, 3 → 100 %; position 4 or invalid → the last valid value, 100 % until there is one). Decided 2026-12-06;
   - neither override selector changes jog speed: grblHAL doesn't apply overrides to jogs (F20).
 - **Segment streaming** (F13), as implemented in M6:
@@ -142,7 +142,7 @@ Also:
   - While the homed state is unknown (no `H:` yet; also after a controller restart or 300 ms without a report), the panel asks for a full report (0x87), at most once a second, and refuses. Message: "Axis not referenced".
   - no motion settling after a stop, no line in flight, no aux output on.
   - Refusals: "ZRN: only when idle", "Axis not referenced", "Wait: axis moving", "Aux output on: no jog" (shown 2 s).
-- **Command:** `JogInMachineCoodinates(axis, 0, feed)`, single axis only. The feed is `PANEL_ZRN_FEED`, clamped by `GetAxisMaxFeedX100()` because that call doesn't clamp it (F7). It is a jog, so soft limits apply, and jog cancel, Feed Hold and Reset stop it.
+- **Command:** `JogInMachineCoodinates(axis, 0, feed)`, single axis only. The feed is `PANEL_ZRN_FEED` × the rapid selector, as the jog feed (section 4.3, owner 2026-12-30), clamped by `GetAxisMaxFeedX100()` because that call doesn't clamp it (F7). It is a jog, so soft limits apply, and jog cancel, Feed Hold and Reset stop it.
 - **After the trigger is released:** the axis keeps moving to zero (one-shot). **DEFAULT — CONFIRM.** A new press of Jog + or Jog − (`0x85`), Feed Hold, Reset, E-stop, link loss or a mode or axis change stops it. The cancel is repeated while JOG stays (section 4.3): a single lost `0x85` would otherwise let it run to zero.
 
 ### 4.6 Home (6)
@@ -287,8 +287,8 @@ Rows 9-17 of Settings → General, in this order. They apply within a second (Pa
 |---|---|---|---|---|---|
 | 9 | `PANEL_ENABLE` | Operator panel | enabled | enabled / disabled | Disabled: the link is treated as LOST (motion cancelled, aux outputs off, no panel commands), without the "Panel link lost" message; the top line shows `PANEL OFF`. Enabled again: presses and wheel motion meanwhile are discarded, held buttons need a new press. |
 | 10 | `PANEL_TIMEOUT_MS` | Panel timeout | 100 ms | 50-1000 ms | Link LOST after this long without a valid STATUS |
-| 11 | `PANEL_JOG_FEED` | Panel jog feed | 1000 mm/min | 1-100000 | Clamped to the axis maximum |
-| 12 | `PANEL_ZRN_FEED` | Panel ZRN feed | 1000 mm/min | 1-100000 | Clamped to the axis maximum (F7) |
+| 11 | `PANEL_JOG_FEED` | Panel jog feed | 15000 mm/min | 1-100000 | 100 % of the rapid selector; clamped to the axis maximum |
+| 12 | `PANEL_ZRN_FEED` | Panel ZRN feed | 15000 mm/min | 1-100000 | 100 % of the rapid selector; clamped to the axis maximum (F7) |
 | 13 | `PANEL_MPG_COUNTS_PER_DETENT` | MPG counts/detent | 4 | 1-16 | VERIFY on the real wheel (TEST_PLAN 5.9) |
 | 14 | `PANEL_AUTO_CONTROL` | Panel takes control | disabled | enabled / disabled | §7 of AGENT_PROMPT: `GainControl()` once per link UP, when the mode isn't Mode Cancel, the pendant isn't in control and the state is known (the software command is a toggle, so never while in control) |
 | 15 | `PANEL_AUX_LUBE_PORT` | Lube aux port | 0 | -1 (disabled) - 31 | |
